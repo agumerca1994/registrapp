@@ -72,6 +72,9 @@ class User(Base):
     # personales reemplazados por un hash cuya clave se descartó. Ver
     # services/account_closure.py.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Cuándo el bot le escribió, una sola vez, porque creó la cuenta y no cargó
+    # nada (services/activation_nudge.py). Se marca antes de mandar: no se repite.
+    activation_nudged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     tenant: Mapped["Tenant"] = relationship(back_populates="users")
 

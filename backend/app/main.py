@@ -82,6 +82,17 @@ async def _daily_wa_purge():
         logger.error(f"WA memory purge failed: {e}")
 
 
+async def _daily_activation_nudge():
+    # Sin disparo al arrancar: un deploy a la noche no le escribe a nadie a esa hora.
+    if not settings.WA_NUDGE_ENABLED:
+        return
+    from app.services.activation_nudge import send_due
+    try:
+        await send_due()
+    except Exception as e:
+        logger.error(f"Activation nudge failed: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging()
@@ -100,6 +111,8 @@ async def lifespan(app: FastAPI):
     if settings.MCP_ENABLED:
         scheduler.add_job(_daily_mcp_cleanup, "cron", hour=9, minute=3)
     scheduler.add_job(_daily_wa_purge, "cron", hour=9, minute=4)
+    # 15:00 UTC = 12:00 en la Argentina: un horario en el que se puede escribir.
+    scheduler.add_job(_daily_activation_nudge, "cron", hour=15, minute=0)
     scheduler.start()
 
     if settings.MCP_ENABLED:

@@ -93,7 +93,7 @@ export default function PrivacidadPage() {
         <List items={[
           "Prestarte el servicio: mostrar tus cuentas, calcular totales, repartir cuotas, comparar tu resumen con lo cargado.",
           "Identificarte cuando entrás y proteger tu cuenta.",
-          "Avisarte de lo que te concierne: un gasto que te compartieron, un recordatorio de pago, un código de verificación. No te mandamos publicidad.",
+          "Avisarte de lo que te concierne: un gasto que te compartieron, un recordatorio de pago, un código de verificación. Y, una sola vez, si creaste la cuenta y al día siguiente todavía no cargaste nada, el bot de WhatsApp te escribe cómo empezar. No te mandamos publicidad.",
           "Sugerirte categorías a partir de lo que ya cargaste antes.",
           "Arreglar errores y mejorar la app.",
           "Cumplir obligaciones legales y responder a pedidos de autoridades competentes.",
