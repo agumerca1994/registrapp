@@ -193,6 +193,7 @@ class StockMovementIn(BaseModel):
     qty: Decimal
     movement_date: date
     unit_cost: Decimal | None = None
+    expires_on: date | None = None
     notes: str | None = None
 
 
@@ -215,6 +216,7 @@ class StockMovementOut(BaseModel):
     qty: Decimal
     movement_date: date
     unit_cost: Decimal | None = None
+    expires_on: date | None = None
     counted_qty: Decimal | None = None
     expense_entry_id: int | None = None
     sale_id: int | None = None

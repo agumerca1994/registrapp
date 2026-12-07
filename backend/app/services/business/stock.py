@@ -77,19 +77,26 @@ async def record_movement(
     unit_cost: Decimal | None = None,
     notes: str | None = None,
     source: str = "app",
+    expires_on: date | None = None,
 ) -> StockMovement:
-    """Producción, merma o ingreso a mano. `qty` va en positivo: el tipo decide el signo."""
+    """Producción, merma o ingreso a mano. `qty` va en positivo: el tipo decide el signo.
+    `expires_on` sólo vale en lo que entra (una merma no vence)."""
     if kind not in MANUAL_KINDS:
         raise HTTPException(status_code=422, detail=f"El tipo de movimiento tiene que ser uno de: {', '.join(MANUAL_KINDS)}")
     _positive(qty)
     if unit_cost is not None and unit_cost < 0:
         raise HTTPException(status_code=422, detail="El costo no puede ser negativo")
+    if expires_on is not None:
+        if MANUAL_KINDS[kind] < 0:
+            raise HTTPException(status_code=422, detail="Sólo lo que entra al stock tiene vencimiento")
+        if expires_on < movement_date:
+            raise HTTPException(status_code=422, detail="El vencimiento no puede ser antes de la fecha")
     await _tracked(db, tenant_id, product_id)
     movement = StockMovement(
         tenant_id=tenant_id, user_id=user_id, product_id=product_id, kind=kind,
         qty=qty * MANUAL_KINDS[kind], movement_date=movement_date,
         unit_cost=unit_cost if kind == STOCK_KIND_PURCHASE else None,
-        notes=(notes or "").strip()[:255] or None, source=source,
+        notes=(notes or "").strip()[:255] or None, source=source, expires_on=expires_on,
     )
     db.add(movement)
     await db.flush()

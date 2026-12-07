@@ -1,5 +1,7 @@
 "use client";
 
+import { format, parseISO } from "date-fns";
+
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
 import { getErrorMessage } from "@/lib/utils";
@@ -69,6 +71,7 @@ export function StockHistoryModal({ productId, productName, onChanged, onClose }
           const linked = m.sale_id !== null || m.expense_entry_id !== null;
           const sub = [
             m.counted_qty !== null ? `Quedaban ${Number(m.counted_qty).toLocaleString("es-AR")}` : null,
+            m.expires_on ? `Vence el ${format(parseISO(m.expires_on), "d/M/yyyy")}` : null,
             m.notes,
             m.expense_entry_id ? "De una compra" : null,
           ].filter(Boolean).join(". ");
