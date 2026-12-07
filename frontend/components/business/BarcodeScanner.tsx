@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { OverlayLayer, useOverlay } from "@/lib/overlay";
 import { cleanCode, createDetector, useScannerKeys, type Detector } from "@/lib/barcode";
+import { Ean13 } from "@/components/business/Ean13";
 
 export interface ScanResult {
   tone: "ok" | "warn";
@@ -50,10 +51,13 @@ function beep(ctx: AudioContext | null) {
  * otra cosa. Sin cámara (permiso negado, compu sin cámara) queda el campo para
  * escribirlo, que también es donde escribe una pistola lectora.
  *
+ * Con `onGenerate` (al ponerle código a un producto) aparece "Generar": arma un
+ * código propio, lo muestra en el recuadro en vez de la cámara y "Listo" lo usa.
+ *
  * Va como hermano de la hoja que lo abre, nunca adentro (`stacked`): el
  * `backdrop-filter` de la hoja ubicaría este `fixed` contra ella.
  */
-export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, initialFeedback, skipCode }: {
+export function BarcodeScanner({ title, hint, onCode, onClose, onGenerate, stacked = false, initialFeedback, skipCode }: {
   title: string;
   hint?: string;
   onCode: (code: string) => ScanResult | void;
@@ -64,6 +68,8 @@ export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, 
   /** El código que se acaba de cargar: si el envase sigue enfrente de la
    *  cámara no se vuelve a leer hasta que sale de cuadro. */
   skipCode?: string;
+  /** Arma un código nuevo para el producto (ver `generateEan13`). */
+  onGenerate?: () => string;
 }) {
   const layer = useOverlay(true, stacked);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -77,6 +83,11 @@ export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, 
   onCodeRef.current = onCode;
   const last = useRef<{ code: string; at: number }>({ code: skipCode ?? "", at: skipCode ? Date.now() : 0 });
   const paused = useRef(false);
+  // Con un código generado en pantalla la cámara deja de leer: si no, leería
+  // lo que tenga enfrente y pisaría al generado.
+  const [generated, setGenerated] = useState<string | null>(null);
+  const generatedRef = useRef<string | null>(null);
+  generatedRef.current = generated;
   const audio = useRef<AudioContext | null>(null);
 
   const handle = (raw: string, fromCamera: boolean) => {
@@ -152,7 +163,7 @@ export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, 
       setStatus("running");
       const tick = async () => {
         if (stopped) return;
-        if (!paused.current && video.readyState >= 2) {
+        if (!paused.current && !generatedRef.current && video.readyState >= 2) {
           try {
             const found = await detector.detect(video);
             if (!stopped && found[0]?.rawValue) handle(found[0].rawValue, true);
@@ -213,7 +224,11 @@ export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, 
         {/* La sombra del recuadro oscurece todo alrededor: encabezado y pie van
             arriba (z-10) para que no queden lavados. */}
         <div className="relative flex-1 flex items-center justify-center px-6">
-          {failed ? (
+          {generated ? (
+            <div className="w-[min(82vw,380px)] rounded-[28px] bg-white p-5 shadow-flota animate-fade-in" data-testid="generated-code">
+              <Ean13 code={generated} className="w-full h-auto" />
+            </div>
+          ) : failed ? (
             <p role="alert" className="max-w-[340px] rounded-3xl bg-white/[0.09] border border-white/20 px-5 py-4 text-[15px] leading-snug text-white/90">
               {STATUS_TEXT[status]}
             </p>
@@ -239,6 +254,20 @@ export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, 
               </p>
             )}
           </div>
+          {onGenerate && (
+            <div className="mx-auto max-w-[460px]">
+              <button type="button"
+                onClick={() => {
+                  const code = onGenerate();
+                  setGenerated(code);
+                  setFeedback({ tone: "ok", text: "Código nuevo. Tocá Listo para usarlo.", at: Date.now() });
+                }}
+                className="w-full h-14 rounded-full bg-[#7C6CFF] text-white font-semibold text-[16px] flex items-center justify-center gap-2 shadow-[0_6px_24px_rgba(124,108,255,0.45)] active:scale-[0.98] transition-transform duration-100">
+                <Sparkles className="w-5 h-5" />
+                {generated ? "Generar otro" : "Generar"}
+              </button>
+            </div>
+          )}
           <form onSubmit={submitTyped} className="mx-auto max-w-[460px] flex gap-2">
             <input value={typed} onChange={e => setTyped(e.target.value)}
               aria-label="Código" placeholder="O escribí el código"
@@ -250,8 +279,8 @@ export function BarcodeScanner({ title, hint, onCode, onClose, stacked = false, 
             </button>
           </form>
           <div className="mx-auto max-w-[460px]">
-            <button type="button" onClick={onClose}
-              className="w-full h-12 rounded-full border border-white/30 text-white font-semibold text-[15px]">
+            <button type="button" onClick={() => (generated ? onCodeRef.current(generated) : onClose())}
+              className={`w-full h-12 rounded-full font-semibold text-[15px] ${generated ? "bg-white text-[#141220]" : "border border-white/30 text-white"}`}>
               Listo
             </button>
           </div>
