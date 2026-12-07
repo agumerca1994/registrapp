@@ -434,9 +434,14 @@ export default function SettingsPage() {
           </SettingsGroup>
         )}
 
+        {business && !employee && (
+          <SettingsGroup title="Preferencias de mi negocio">
+            <PaymentMethodsSection />
+          </SettingsGroup>
+        )}
+
         <SettingsGroup title="Preferencias">
           {!business && <CurrencySettingsSection />}
-          {business && !employee && <PaymentMethodsSection />}
           <SettingsRow icon={BookOpen} title="Reiniciar guía" hint="Vuelven las explicaciones y las novedades"
             onClick={() => {
               resetAllTours(APP_TOUR_IDS);
