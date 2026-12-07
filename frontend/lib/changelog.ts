@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.4.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: al tocar Cobrar elegís cómo te pagaron. Si usás un solo medio, cobra directo.",
+      "Negocio: en Configuración → Medios de pago prendés los que usás, apagás los que no y agregás los tuyos, como Cuenta DNI.",
+      "Negocio: en una venta, los productos van en una sola fila que se desliza, primero los que más vendés.",
+    ],
+  },
+  {
     version: "1.3.2",
     date: "2026-12-07",
     notes: [
