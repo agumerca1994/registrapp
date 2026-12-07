@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.6.1",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: el escáner ya no traba la app después de cargar varias cosas seguidas, y vuelve a abrir la cámara al instante.",
+      "Negocio: en el iPhone la cámara usa el lente principal y ya no hace zoom sola. Si no enfoca, alejá un poco el código.",
+    ],
+  },
+  {
     version: "1.6.0",
     date: "2026-12-07",
     notes: [
