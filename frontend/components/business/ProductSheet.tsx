@@ -17,7 +17,7 @@ import { qtyWithUnit, type Product } from "@/lib/sales";
 const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 const signed = (n: number) => `${n > 0 ? "+" : "−"}${qty(Math.abs(n))}`;
 
-export type ProductAction = "entro" | "conteo" | "merma" | "historial" | "editar";
+export type ProductAction = "entro" | "ajustar" | "historial" | "editar";
 
 /**
  * La ficha de un producto, al tocarlo en la lista: cuánto hay, lo que se le
@@ -109,22 +109,16 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
               </p>
             )}
 
-            <div className={`mt-2.5 grid gap-2 ${tracked ? "grid-cols-3" : "grid-cols-1"}`}>
+            <div className={`mt-2.5 grid gap-2 ${tracked ? "grid-cols-2" : "grid-cols-1"}`}>
               <button type="button" onClick={() => onAction("entro")}
                 className="h-12 rounded-full bg-ink text-background font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
-                {elaborado ? "Produje" : "Entró"}
+                {elaborado ? "Produje" : "Ingreso"}
               </button>
               {tracked && (
-                <>
-                  <button type="button" onClick={() => onAction("conteo")}
-                    className="h-12 rounded-full bg-white/70 border border-white/80 text-foreground font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
-                    Contar
-                  </button>
-                  <button type="button" onClick={() => onAction("merma")}
-                    className="h-12 rounded-full bg-white/70 border border-white/80 text-foreground font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
-                    Merma
-                  </button>
-                </>
+                <button type="button" onClick={() => onAction("ajustar")}
+                  className="h-12 rounded-full bg-white/70 border border-white/80 text-foreground font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
+                  Ajustar
+                </button>
               )}
             </div>
 

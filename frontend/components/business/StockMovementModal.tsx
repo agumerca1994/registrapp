@@ -4,29 +4,29 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import api from "@/lib/api";
 import { getErrorMessage, parseAmount } from "@/lib/utils";
-import { DateField, FIELD, FieldLabel, FormGrid } from "@/components/ui/form";
+import { DateField, FIELD, FieldLabel, FormGrid, SegmentedToggle } from "@/components/ui/form";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { OptionalLabel } from "@/components/business/StockInForm";
 import { businessToday, qtyQuestion, type Product } from "@/lib/sales";
 
 export type StockAction = "conteo" | "merma";
 
-const COPY: Record<StockAction, { title: string; qty: string; help: string }> = {
-  conteo: { title: "Contar stock", qty: "Cuántas quedan", help: "Lo que hay ahora. La diferencia con lo que figuraba queda como ajuste." },
-  merma: { title: "Cargar merma", qty: "Cuántas se perdieron", help: "Resta del stock: lo que se tiró, se rompió o venció." },
+const HELP: Record<StockAction, string> = {
+  conteo: "Poné lo que hay ahora. La diferencia con lo que figuraba queda como ajuste.",
+  merma: "Resta del stock lo que se tiró, se rompió o venció.",
 };
 
 /**
- * Contar lo que queda ("quedan 5") o cargar merma, sobre un producto ya
- * elegido en su ficha. Lo que entra va por StockInForm.
+ * "Ajustar" en la ficha de un producto: contar lo que queda ("quedan 5") o
+ * cargar merma. Lo que entra va por StockInForm.
  */
-export function StockMovementModal({ action, product, onSaved, onClose }: {
-  action: StockAction;
+export function StockMovementModal({ product, onSaved, onClose }: {
   product: Product;
-  onSaved: () => void | Promise<void>;
+  onSaved: (action: StockAction) => void | Promise<void>;
   onClose: () => void;
 }) {
-  const copy = { ...COPY[action], qty: qtyQuestion(product.unit, action === "conteo" ? "quedan" : "se perdieron") };
+  const [action, setAction] = useState<StockAction>("conteo");
+  const copy = { title: "Ajustar stock", help: HELP[action], qty: qtyQuestion(product.unit, action === "conteo" ? "quedan" : "se perdieron") };
   const [qty, setQty] = useState("");
   const [day, setDay] = useState(businessToday());
   const [notes, setNotes] = useState("");
@@ -52,7 +52,7 @@ export function StockMovementModal({ action, product, onSaved, onClose }: {
           product_id: product.id, kind: "merma", qty: amount, movement_date: day, notes: notes.trim() || null,
         });
       }
-      await onSaved();
+      await onSaved(action);
     } catch (err) {
       setError(getErrorMessage(err, "No se pudo guardar"));
       setSaving(false);
@@ -63,6 +63,12 @@ export function StockMovementModal({ action, product, onSaved, onClose }: {
     <FormSheet title={copy.title} onClose={onClose}>
       <form noValidate onSubmit={save} className={FORM_SHEET_FORM}>
         <div className={FORM_SHEET_BODY}>
+          <SegmentedToggle<StockAction>
+            ariaLabel="Qué ajustás"
+            value={action}
+            onChange={a => { setAction(a); setError(""); }}
+            options={[{ value: "conteo", label: "Contar lo que hay" }, { value: "merma", label: "Merma" }]}
+          />
           <p className="px-1.5 text-sm leading-snug text-[#4A4658]">
             <span className="font-semibold text-foreground">{product.name}</span>. {copy.help}
           </p>
