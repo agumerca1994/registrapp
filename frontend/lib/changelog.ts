@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.4.2",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: los medios de pago están en Configuración, en su propia sección \"Preferencias de mi negocio\".",
+    ],
+  },
+  {
     version: "1.4.1",
     date: "2026-12-07",
     notes: [
