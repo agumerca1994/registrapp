@@ -49,6 +49,7 @@ class ProductCreate(BaseModel):
     # Sin decir: los de reventa llevan stock y los elaborados no.
     track_stock: bool | None = None
     min_stock: Decimal | None = None
+    barcode: str | None = None
 
 
 class ProductUpdate(BaseModel):
@@ -58,6 +59,8 @@ class ProductUpdate(BaseModel):
     sale_price: Decimal | None = None
     track_stock: bool | None = None
     min_stock: Decimal | None = None
+    # Un `null` explícito lo saca.
+    barcode: str | None = None
     is_active: bool | None = None
 
 
@@ -71,6 +74,7 @@ class ProductOut(BaseModel):
     sale_price: Decimal | None = None
     track_stock: bool = False
     min_stock: Decimal | None = None
+    barcode: str | None = None
     is_active: bool = True
 
 

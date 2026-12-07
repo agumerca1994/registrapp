@@ -64,6 +64,13 @@ class Product(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "name_key", name="uq_products_tenant_name"),
         CheckConstraint("kind IN ('reventa', 'elaborado')", name="ck_products_kind"),
+        # Un código de barras nombra un solo producto del negocio. Parcial: la
+        # mayoría de los productos (lo elaborado) no tiene código.
+        Index(
+            "uq_products_tenant_barcode", "tenant_id", "barcode", unique=True,
+            postgresql_where=text("barcode IS NOT NULL"),
+            sqlite_where=text("barcode IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -76,6 +83,9 @@ class Product(Base):
     sale_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     track_stock: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     min_stock: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    # El código del envase (EAN/UPC) o uno propio: lo que lee el escáner para
+    # cargar stock o vender. Guardado sin espacios.
+    barcode: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 

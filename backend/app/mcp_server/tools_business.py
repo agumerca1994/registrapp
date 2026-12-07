@@ -530,7 +530,7 @@ async def record_stock_movement(
 def _product_dict(p: Product) -> dict[str, Any]:
     return {
         "id": p.id, "name": p.name, "kind": p.kind, "unit": p.unit, "sale_price": f(p.sale_price),
-        "track_stock": p.track_stock, "min_stock": f(p.min_stock, 3), "is_active": p.is_active,
+        "track_stock": p.track_stock, "min_stock": f(p.min_stock, 3), "barcode": p.barcode, "is_active": p.is_active,
     }
 
 
@@ -543,6 +543,7 @@ async def save_product(
     sale_price: float | None = None,
     track_stock: bool | None = None,
     min_stock: float | None = None,
+    barcode: str | None = None,
     is_active: bool | None = None,
     dry_run: bool = True,
 ) -> dict[str, Any]:
@@ -561,6 +562,8 @@ async def save_product(
         track_stock: Si se cuenta su stock. Al crear: sí para reventa, no
             para elaborado, salvo que digas otra cosa.
         min_stock: Stock mínimo: en ese número o debajo, alerta.
+        barcode: Código de barras o QR (el del envase, ej. "7790895000997"),
+            el que lee el escáner de la app. Único en el negocio. "" lo saca.
         is_active: false = archivar, true = restaurar.
         dry_run: true = vista previa (default). false = guardar.
     """
@@ -576,7 +579,7 @@ async def save_product(
                     raise ToolError("Para crear un producto hace falta name")
                 product = await products_svc.create_product(
                     db, tid, name=name, kind=kind or "elaborado", unit=unit or "unidad", sale_price=price,
-                    track_stock=track_stock, min_stock=minimum,
+                    track_stock=track_stock, min_stock=minimum, barcode=barcode,
                 )
                 before = None
             else:
@@ -584,7 +587,8 @@ async def save_product(
                 before = _product_dict(product)
                 updates = {k: v for k, v in {
                     "name": name, "kind": kind, "unit": unit, "sale_price": price,
-                    "track_stock": track_stock, "min_stock": minimum, "is_active": is_active,
+                    "track_stock": track_stock, "min_stock": minimum, "barcode": barcode,
+                    "is_active": is_active,
                 }.items() if v is not None}
                 if not updates:
                     raise ToolError("No hay nada para cambiar")
