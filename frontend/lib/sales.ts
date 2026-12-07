@@ -38,6 +38,8 @@ export interface Product {
   min_stock: number | string | null;
   /** El código de barras o QR que lee el escáner (único en el negocio). */
   barcode: string | null;
+  /** El color de sus barras en Inicio, distinto de los otros productos del negocio. */
+  color?: string | null;
   is_active: boolean;
 }
 

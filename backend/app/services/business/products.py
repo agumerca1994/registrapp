@@ -5,6 +5,8 @@ siguen nombrando (`sale_lines.product_id` es RESTRICT).
 """
 from __future__ import annotations
 
+import colorsys
+import random
 import re
 from decimal import Decimal
 
@@ -14,6 +16,52 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.business import PRODUCT_KIND_RESALE, PRODUCT_KINDS, PRODUCT_UNITS, Product
 from app.services.business.common import match_by_name, name_and_key
+
+
+# Colores bien distintos entre sí, que se leen sobre el papel crema. Cuando un
+# negocio los usó todos, se inventa uno nuevo que tampoco repite.
+PRODUCT_COLORS = (
+    "#5B4FE9", "#10B981", "#F59E0B", "#EC4899", "#0EA5E9", "#EF4444",
+    "#84CC16", "#8B5CF6", "#F97316", "#14B8A6", "#E11D48", "#6366F1",
+    "#CA8A04", "#06B6D4", "#D946EF", "#22C55E", "#B45309", "#3B82F6",
+    "#A855F7", "#65A30D", "#DB2777", "#0D9488", "#EA580C", "#7C3AED",
+)
+
+
+def pick_color(used: set[str], rng: random.Random | None = None) -> str:
+    """Un color al azar que ningún otro producto del negocio tiene."""
+    rng = rng or random.Random()
+    taken = {c.upper() for c in used if c}
+    free = [c for c in PRODUCT_COLORS if c not in taken]
+    if free:
+        return rng.choice(free)
+    return _farthest_color(taken, rng)
+
+
+def _rgb(color: str) -> tuple[int, int, int]:
+    return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+
+
+def _farthest_color(taken: set[str], rng: random.Random) -> str:
+    """De 60 colores al azar, el que más se aleja del más parecido que ya hay:
+    con la paleta gastada, al azar solo salían dos rojos casi iguales."""
+    used = [_rgb(c) for c in taken if len(c) == 7]
+    best, best_gap = "", -1.0
+    for _ in range(60):
+        r, g, b = colorsys.hls_to_rgb(rng.random(), rng.uniform(0.38, 0.55), rng.uniform(0.55, 0.85))
+        rgb = (round(r * 255), round(g * 255), round(b * 255))
+        color = "#%02X%02X%02X" % rgb
+        if color in taken:
+            continue
+        gap = min((sum((x - y) ** 2 for x, y in zip(rgb, u)) for u in used), default=1e9)
+        if gap > best_gap:
+            best, best_gap = color, gap
+    return best
+
+
+async def _used_colors(db: AsyncSession, tenant_id: int) -> set[str]:
+    rows = await db.scalars(select(Product.color).where(Product.tenant_id == tenant_id, Product.color.is_not(None)))
+    return set(rows.all())
 
 
 def _check(kind: str | None = None, unit: str | None = None, price: Decimal | None = None,
@@ -101,6 +149,7 @@ async def create_product(
     product = Product(
         tenant_id=tenant_id, name=name, name_key=key, kind=kind, unit=unit,
         sale_price=sale_price, min_stock=min_stock, barcode=barcode,
+        color=pick_color(await _used_colors(db, tenant_id)),
         # Lo de reventa entra con la compra y sale con la venta: lleva stock.
         # Lo elaborado depende de si el negocio quiere contar su producción.
         track_stock=(kind == PRODUCT_KIND_RESALE) if track_stock is None else track_stock,

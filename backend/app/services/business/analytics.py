@@ -46,6 +46,8 @@ class ProductSold(BaseModel):
     product_id: int | None
     name: str
     qty: Decimal
+    # El del producto; una línea libre no tiene.
+    color: str | None = None
     # Sólo lo que tiene precio en la línea: una venta rápida no se reparte.
     revenue: Decimal
 
@@ -145,7 +147,7 @@ async def top_products(
     name = func.coalesce(Product.name, SaleLine.description)
     rows = (await db.execute(
         select(
-            SaleLine.product_id, name.label("name"),
+            SaleLine.product_id, name.label("name"), Product.color,
             func.sum(SaleLine.qty).label("qty"),
             func.coalesce(func.sum(SaleLine.qty * SaleLine.unit_price), 0).label("revenue"),
         )
@@ -155,12 +157,12 @@ async def top_products(
             Sale.tenant_id == tenant_id, Sale.kind == SALE_KIND_TICKET,
             Sale.sale_date >= start, Sale.sale_date < end,
         )
-        .group_by(SaleLine.product_id, name)
+        .group_by(SaleLine.product_id, name, Product.color)
         .order_by(func.coalesce(func.sum(SaleLine.qty * SaleLine.unit_price), 0).desc(), func.sum(SaleLine.qty).desc())
         .limit(limit)
     )).all()
     return [
-        ProductSold(product_id=r.product_id, name=r.name, qty=Decimal(r.qty), revenue=Decimal(r.revenue))
+        ProductSold(product_id=r.product_id, name=r.name, color=r.color, qty=Decimal(r.qty), revenue=Decimal(r.revenue))
         for r in rows
     ]
 
