@@ -66,7 +66,7 @@ export default function PrivacidadPage() {
           "Tu cuenta de Google: nombre y dirección de correo. No recibimos ni guardamos tu contraseña de Google.",
           "Tu perfil: nombre, apellido, alias y el nombre de tu hogar o negocio.",
           "Tu número de WhatsApp, si lo vinculás.",
-          "Lo que cargás en la app: ingresos y su detalle, gastos, categorías, tarjetas y sus resúmenes, cuotas, operaciones en dólares, créditos y sus cuotas, objetivos de ahorro y sus aportes, inversiones y sus valores, recordatorios, gastos compartidos, contactos de tu agenda, y en un negocio: ventas, cierres de caja, productos, stock, proveedores y empleados.",
+          "Lo que cargás en la app: ingresos y su detalle, gastos, categorías, tarjetas y sus resúmenes, cuotas, operaciones en dólares, créditos y sus cuotas, objetivos de ahorro y sus aportes, inversiones y sus valores, recordatorios, gastos compartidos, contactos de tu agenda, y en un negocio: ventas, cierres de caja, productos y sus fotos, stock, proveedores y empleados.",
           "Los mensajes que le mandás al bot de WhatsApp, y los archivos que le mandás para cargar (comprobantes, fotos, resúmenes en PDF).",
           "Los resúmenes de tarjeta que subís para compararlos con lo cargado.",
         ]} />
@@ -192,7 +192,7 @@ export default function PrivacidadPage() {
         </p>
         <List items={[
           "Tu nombre, alias, mail y teléfono se vuelven ilegibles: los reemplazamos por un código generado con una clave que se descarta en el momento, así que nadie, tampoco nosotros, puede recuperarlos ni asociarlos a vos. Se borran tu usuario de inicio de sesión, tus conexiones con asistentes de IA, tus dispositivos registrados y lo que el bot de WhatsApp recordaba.",
-          "Si sos la única persona de tu hogar o negocio, todo lo que escribiste en él (descripciones, notas, nombres de categorías, tarjetas, proveedores, productos y contactos) queda ilegible de la misma forma. Los montos y las fechas quedan, sin nada que permita saber de quién son.",
+          "Si sos la única persona de tu hogar o negocio, todo lo que escribiste en él (descripciones, notas, nombres de categorías, tarjetas, proveedores, productos y contactos) queda ilegible de la misma forma, y las fotos de los productos se borran. Los montos y las fechas quedan, sin nada que permita saber de quién son.",
           "Si quedan otras personas, lo cargado en el hogar o negocio sigue siendo de ellas, porque también es suyo. En un negocio, si te vas como dueño, el negocio pasa al socio más antiguo.",
           "Los gastos que compartiste con personas de otros hogares siguen en las cuentas de ellas, con el nombre con el que figurabas.",
         ]} />

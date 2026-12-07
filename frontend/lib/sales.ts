@@ -40,6 +40,8 @@ export interface Product {
   barcode: string | null;
   /** El color de sus barras en Inicio, distinto de los otros productos del negocio. */
   color?: string | null;
+  /** Sube con cada foto nueva; null = sin foto. Ver `lib/product-photo.ts`. */
+  photo_rev?: number | null;
   is_active: boolean;
 }
 

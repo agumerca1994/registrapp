@@ -10,6 +10,8 @@ import { PRODUCT_FORM_STEPS } from "@/components/business/tours";
 import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
 import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { BarcodeScanner } from "@/components/business/BarcodeScanner";
+import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
+import { usePhotoUrl } from "@/lib/product-photo";
 import type { Product } from "@/lib/sales";
 
 type Kind = Product["kind"];
@@ -26,6 +28,8 @@ export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "P
  * "Reventa" es lo que se compra hecho (12 Coca-Cola) y se vende igual. El
  * precio es el de lista: lo que propone una venta, que después se puede cobrar
  * distinto. Archivar no borra nada: las ventas viejas lo siguen nombrando.
+ * La foto va al lado del nombre y se sube después de guardar el producto: si
+ * falla, el producto ya existe y reintentar lo edita, no lo crea de nuevo.
  */
 export function ProductFormModal({ product, initialBarcode, takenCodes = [], onSaved, onClose }: {
   product?: Product;
@@ -49,6 +53,11 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const current = usePhotoUrl(product);
+  const [photo, setPhoto] = useState<PhotoDraft | null>(null);
+  const photoUrl = photo ? photo.url : current;
+  // El producto ya guardado: si la foto falló al crearlo, reintentar lo edita.
+  const [savedId, setSavedId] = useState<number | null>(product?.id ?? null);
 
   const save = async (patch?: Partial<Product>) => {
     setSaving(true);
@@ -58,15 +67,27 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
       sale_price: price.trim() ? parseAmount(price) : null,
       barcode: cleanCode(barcode) || null,
     };
+    let data: Product;
     try {
-      const { data } = editing
-        ? await api.patch<Product>(`/products/${product!.id}`, body)
-        : await api.post<Product>("/products", body);
-      await onSaved(data);
+      data = savedId !== null
+        ? (await api.patch<Product>(`/products/${savedId}`, body)).data
+        : (await api.post<Product>("/products", body)).data;
+      setSavedId(data.id);
     } catch (err) {
       setError(getErrorMessage(err, "No se pudo guardar"));
       setSaving(false);
+      return;
     }
+    if (!patch && photo) {
+      try {
+        data = await applyPhoto({ ...data, photo_rev: product?.photo_rev ?? data.photo_rev }, photo);
+      } catch (err) {
+        setError(`Se guardó ${data.name}, pero no se pudo subir la foto. ${getErrorMessage(err, "")}`.trim());
+        setSaving(false);
+        return;
+      }
+    }
+    await onSaved(data);
   };
 
   return (
@@ -80,11 +101,15 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
               <AmountField label="Precio" hint="(opcional)" currency="ARS" placeholder="1.500"
                 value={price} onChange={e => setPrice(e.target.value)} />
             </div>
-            <div data-tour="product-name">
-              <FieldLabel>Nombre</FieldLabel>
-              <input className={FIELD} autoFocus={!editing} required maxLength={120} aria-label="Nombre"
-                placeholder={kind === "elaborado" ? "Empanada de carne" : "Coca-Cola 1,5 L"}
-                value={name} onChange={e => setName(e.target.value)} />
+            {/* La foto al lado del nombre: así se reconoce un producto. */}
+            <div className="flex items-end gap-3">
+              <PhotoPicker url={photoUrl} onChange={setPhoto} />
+              <div data-tour="product-name" className="min-w-0 flex-1">
+                <FieldLabel>Nombre</FieldLabel>
+                <input className={FIELD} autoFocus={!editing} required maxLength={120} aria-label="Nombre"
+                  placeholder={kind === "elaborado" ? "Empanada de carne" : "Coca-Cola 1,5 L"}
+                  value={name} onChange={e => setName(e.target.value)} />
+              </div>
             </div>
             <div data-tour="product-kind">
               <SegmentedToggle<Kind>

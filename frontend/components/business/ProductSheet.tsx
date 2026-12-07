@@ -13,6 +13,7 @@ import { GLASS_SHEET, VIOLET } from "@/components/ui/glass";
 import { PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
 import { STOCK_KIND_LABELS, type StockLevel, type StockMovement } from "@/components/business/types";
 import { qtyWithUnit, type Product } from "@/lib/sales";
+import { usePhotoUrl } from "@/lib/product-photo";
 
 const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 const signed = (n: number) => `${n > 0 ? "+" : "−"}${qty(Math.abs(n))}`;
@@ -60,6 +61,7 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
   const price = product.sale_price !== null && product.sale_price !== "" ? formatARS(product.sale_price).replace(/,00$/, "") : "Sin precio";
   const onHand = level ? Number(level.on_hand) : 0;
   const elaborado = product.kind === "elaborado";
+  const photo = usePhotoUrl(product);
 
   return (
     <OverlayLayer.Provider value={layer}>
@@ -76,10 +78,19 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
           >
             <div className="sm:hidden w-10 h-1 rounded-full bg-ink/20 mx-auto mb-3" />
             <Dialog.Close aria-label="Cerrar"
-              className="absolute right-3 top-3 w-10 h-10 rounded-full bg-ink/[0.07] text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100">
+              className={`absolute z-10 w-10 h-10 rounded-full text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100 ${product.photo_rev
+                // Sobre la foto: blanca, para que se lea encima de cualquier imagen.
+                ? "top-[34px] sm:top-[18px] right-[22px] bg-white/85 backdrop-blur" : "top-3 right-3 bg-ink/[0.07]"}`}>
               <X className="w-[18px] h-[18px]" />
             </Dialog.Close>
 
+            {/* Sin foto no hay recuadro vacío; con foto, el lugar se guarda mientras llega. */}
+            {product.photo_rev ? (
+              <div className="mb-3 h-[200px] rounded-[26px] overflow-hidden bg-ink/[0.05]" data-testid="product-photo">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {photo && <img src={photo} alt={product.name} className="w-full h-full object-cover animate-fade-in" />}
+              </div>
+            ) : null}
             <div className="px-1.5 pb-3 sm:pt-2 pr-12">
               <Dialog.Title className="text-[22px] font-semibold leading-snug tracking-[-0.02em] text-foreground">{product.name}</Dialog.Title>
               <p className="mt-0.5 text-sm text-[#4A4658]">

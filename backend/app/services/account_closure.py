@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.app_log import AppLog
 from app.models.auth_link_token import AuthLinkToken
 from app.models.business import Payee, PaymentMethod, Product, Sale, SaleLine, StockMovement
+from app.services.business import product_photos
 from app.models.contact import SharedContact, TenantContact
 from app.models.credit_card import CreditCard, CreditCardItem, CreditCardStatement
 from app.models.currency_operation import CurrencyOperation
@@ -217,6 +218,8 @@ async def _shred_tenant(db: AsyncSession, shred: _Shredder, tenant: Tenant, user
     # Reglas aprendidas (comercio → categoría…) y logs: ninguna otra fila los
     # referencia, y son texto del hogar.
     await db.execute(delete(CaptureRule).where(CaptureRule.tenant_id == tenant.id))
+    # Las fotos de los productos: una imagen no se seudonimiza como un texto.
+    await product_photos.delete_tenant_photos(db, tenant.id)
     await db.execute(delete(AppLog).where(AppLog.tenant_id == tenant.id))
     await db.execute(delete(McpToken).where(McpToken.tenant_id == tenant.id))
     await db.execute(delete(McpAuthCode).where(McpAuthCode.tenant_id == tenant.id))

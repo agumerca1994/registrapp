@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.10.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: los productos pueden tener foto. Tocá el recuadro al lado del nombre para sacarla o elegirla de la galería. Se ve en la lista y en la ficha.",
+      "Negocio: en Productos, el + ofrece primero \"Nuevo producto\", para cargar el catálogo sin sumar stock.",
+    ],
+  },
+  {
     version: "1.9.4",
     date: "2026-12-07",
     notes: [
