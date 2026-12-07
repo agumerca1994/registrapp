@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.5.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: al cargar producción o un ingreso de mercadería podés anotar cuándo vence, con \"+ Vencimiento\". Se ve en el historial del producto.",
+      "Negocio: la producción pide la fecha de producción, y la nota quedó como opcional detrás de \"+ Nota\".",
+    ],
+  },
+  {
     version: "1.4.2",
     date: "2026-12-07",
     notes: [
