@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
 import { OverlayLayer, useOverlay } from "@/lib/overlay";
-import { cleanCode, createDetector, useScannerKeys, type Detector } from "@/lib/barcode";
+import { cleanCode, frameFor, getDetector, openCamera, releaseCamera, useScannerKeys, type Detector } from "@/lib/barcode";
 import { Ean13 } from "@/components/business/Ean13";
 
 export interface ScanResult {
@@ -137,41 +137,40 @@ export function BarcodeScanner({ title, hint, onCode, onClose, onGenerate, stack
         return;
       }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false,
-        });
+        stream = await openCamera();
       } catch (err) {
         const name = (err as DOMException)?.name;
         setStatus(name === "NotAllowedError" || name === "SecurityError" ? "denied"
           : name === "NotFoundError" || name === "OverconstrainedError" ? "nocamera" : "error");
         return;
       }
-      if (stopped) { stream.getTracks().forEach(t => t.stop()); return; }
+      if (stopped) { releaseCamera(stream); return; }
       const video = videoRef.current;
       if (!video) return;
       video.srcObject = stream;
       await video.play().catch(() => {});
       let detector: Detector;
       try {
-        detector = await createDetector();
+        detector = await getDetector();
       } catch {
         if (!stopped) setStatus("error");
         return;
       }
       if (stopped) return;
       setStatus("running");
+      const canvas = document.createElement("canvas");
       const tick = async () => {
         if (stopped) return;
         if (!paused.current && !generatedRef.current && video.readyState >= 2) {
           try {
-            const found = await detector.detect(video);
+            const frame = frameFor(video, canvas);
+            const found = frame ? await detector.detect(frame) : [];
             if (!stopped && found[0]?.rawValue) handle(found[0].rawValue, true);
           } catch {
             // Un cuadro que no se pudo leer: el siguiente.
           }
         }
-        timer = window.setTimeout(tick, 120);
+        timer = window.setTimeout(tick, 150);
       };
       tick();
     })();
@@ -179,7 +178,7 @@ export function BarcodeScanner({ title, hint, onCode, onClose, onGenerate, stack
     return () => {
       stopped = true;
       window.clearTimeout(timer);
-      stream?.getTracks().forEach(t => t.stop());
+      if (stream) releaseCamera(stream);
       audio.current?.close().catch(() => {});
       audio.current = null;
     };

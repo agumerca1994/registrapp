@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
  */
 
 export interface Detector {
-  detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>;
+  detect(source: HTMLVideoElement | HTMLCanvasElement): Promise<{ rawValue: string }[]>;
 }
 
 // Los de un envase (EAN/UPC), los que imprime un sistema de mostrador
@@ -47,6 +47,115 @@ export async function createDetector(): Promise<Detector> {
     },
   });
   return new BarcodeDetector({ formats: [...FORMATS] }) as unknown as Detector;
+}
+
+let sharedDetector: Promise<Detector> | null = null;
+
+/**
+ * Un solo lector por carga de la app. En el iPhone es el de WebAssembly: crearlo
+ * en cada apertura del escáner (y el escáner se reabre después de cada ingreso)
+ * acumulaba módulos en memoria hasta trabar la app.
+ */
+export function getDetector(): Promise<Detector> {
+  sharedDetector ??= createDetector().catch(err => { sharedDetector = null; throw err; });
+  return sharedDetector;
+}
+
+// ── La cámara ───────────────────────────────────────────────────────────────
+
+const CAMERA_KEY = "tood:camera";
+const BACK = /back|rear|trasera|environment|facing back/i;
+// Los lentes que no son el principal. La cámara "doble" o "triple" del iPhone
+// salta sola al ultra gran angular cuando el código está cerca: ése es el zoom
+// que va y viene. Con el lente principal la imagen queda quieta.
+const OTHER_LENS = /ultra|wide|gran angular|dual|doble|triple|tele/i;
+const KEEP_MS = 3000;
+
+let kept: { stream: MediaStream; timer: number } | null = null;
+
+const live = (s: MediaStream) => s.getVideoTracks().some(t => t.readyState === "live");
+
+async function mainBackCamera(): Promise<string | null> {
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.label);
+    const back = cams.filter(d => BACK.test(d.label));
+    return (back.find(d => !OTHER_LENS.test(d.label)) ?? null)?.deviceId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * La cámara de atrás, con el lente principal. La que se cerró hace menos de
+ * 3 s se reusa: al guardar un ingreso el escáner se vuelve a abrir, y apagar y
+ * prender la cámara cada vez es lento y en el iPhone a veces la deja negra.
+ */
+export async function openCamera(): Promise<MediaStream> {
+  if (kept && live(kept.stream)) {
+    window.clearTimeout(kept.timer);
+    const { stream } = kept;
+    kept = null;
+    return stream;
+  }
+  kept = null;
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(CAMERA_KEY); } catch { /* sin storage */ }
+  if (saved) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: saved }, ...size }, audio: false });
+    } catch (err) {
+      // Otro dispositivo o la cámara ya no está: se elige de nuevo. Un permiso negado sí corta.
+      if ((err as DOMException)?.name === "NotAllowedError") throw err;
+    }
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, ...size }, audio: false });
+  // Recién con el permiso dado se ven los nombres de las cámaras.
+  const main = await mainBackCamera();
+  const current = stream.getVideoTracks()[0]?.getSettings().deviceId;
+  if (main) {
+    try { localStorage.setItem(CAMERA_KEY, main); } catch { /* sin storage */ }
+  }
+  if (!main || main === current) return stream;
+  try {
+    const better = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: main }, ...size }, audio: false });
+    stream.getTracks().forEach(t => t.stop());
+    return better;
+  } catch {
+    return stream;
+  }
+}
+
+/** Suelta la cámara; queda prendida unos segundos por si se vuelve a abrir. */
+export function releaseCamera(stream: MediaStream) {
+  if (kept && kept.stream !== stream) {
+    window.clearTimeout(kept.timer);
+    kept.stream.getTracks().forEach(t => t.stop());
+  }
+  const timer = window.setTimeout(() => {
+    stream.getTracks().forEach(t => t.stop());
+    if (kept?.stream === stream) kept = null;
+  }, KEEP_MS);
+  kept = { stream, timer };
+}
+
+/**
+ * Lo que se le pasa al lector: el centro del cuadro (donde está el recuadro),
+ * achicado a 640 px de ancho. Leer el cuadro entero a 1280×720 en cada vuelta
+ * ocupaba al iPhone y la pantalla respondía tarde.
+ */
+export function frameFor(video: HTMLVideoElement, canvas: HTMLCanvasElement): HTMLCanvasElement | null {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  const cw = Math.round(vw * 0.85), ch = Math.min(vh, Math.round(cw / 1.4));
+  const sx = Math.round((vw - cw) / 2), sy = Math.round((vh - ch) / 2);
+  const scale = Math.min(1, 640 / cw);
+  canvas.width = Math.round(cw * scale);
+  canvas.height = Math.round(ch * scale);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(video, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 /** Lo que tipeó la persona o leyó el lector, como lo guarda el backend. */

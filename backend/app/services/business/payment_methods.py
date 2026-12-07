@@ -13,6 +13,8 @@ import secrets
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.business import DEFAULT_PAYMENT_METHODS, PaymentMethod
@@ -36,17 +38,23 @@ async def list_methods(db: AsyncSession, tenant_id: int) -> list[PaymentMethod]:
     )).all())
     have = {m.key for m in rows}
     missing = [(i, key, label) for i, (key, label) in enumerate(DEFAULT_PAYMENT_METHODS) if key not in have]
-    if missing:
-        for position, key, label in missing:
-            method = PaymentMethod(
-                tenant_id=tenant_id, key=key, label=label, label_key=name_and_key(label)[1],
-                is_active=True, position=position,
-            )
-            db.add(method)
-            rows.append(method)
-        await db.flush()
-        rows.sort(key=lambda m: (m.position, m.id))
-    return rows
+    if not missing:
+        return rows
+    # La primera vez llegan varios pedidos juntos (la venta, el día, los medios):
+    # el que pierde la carrera no puede dar 500, así que los repetidos se ignoran.
+    values = [
+        {"tenant_id": tenant_id, "key": key, "label": label, "label_key": name_and_key(label)[1],
+         "is_active": True, "position": position}
+        for position, key, label in missing
+    ]
+    dialect = db.get_bind().dialect.name
+    insert = pg_insert if dialect == "postgresql" else sqlite_insert
+    await db.execute(insert(PaymentMethod).values(values).on_conflict_do_nothing())
+    return list((await db.scalars(
+        select(PaymentMethod).where(PaymentMethod.tenant_id == tenant_id)
+        .order_by(PaymentMethod.position, PaymentMethod.id)
+        .execution_options(populate_existing=True)
+    )).all())
 
 
 async def labels(db: AsyncSession, tenant_id: int) -> dict[str, str]:
