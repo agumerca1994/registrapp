@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.6.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: si un producto no tiene código, tocá \"Generar\" en el escáner. Aparece un código de barras nuevo y con \"Listo\" queda puesto en el producto.",
+      "Negocio: el formulario de producto es más corto: el campo se llama \"Código\" y Elaborado/Reventa ya no lleva explicación.",
+    ],
+  },
+  {
     version: "1.5.1",
     date: "2026-12-07",
     notes: [
