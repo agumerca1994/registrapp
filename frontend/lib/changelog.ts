@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.5.1",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: si agregaste un vencimiento o una nota al cargar stock, lo sacás con \"Quitar\" sin cancelar todo.",
+    ],
+  },
+  {
     version: "1.5.0",
     date: "2026-12-07",
     notes: [
