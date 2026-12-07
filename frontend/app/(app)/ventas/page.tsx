@@ -1,5 +1,6 @@
 "use client";
 
+import { useNuevo } from "@/lib/nuevo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addDays, format, parseISO } from "date-fns";
@@ -89,6 +90,8 @@ export default function VentasPage() {
   }, []);
 
   const openNew = () => { setFormKey(k => k + 1); setForm({}); };
+  // "Vendí" en el + de la barra, cuando ya estás en Ventas (`?nueva=1` lo lee el efecto de arriba).
+  useNuevo(openNew);
   const openEdit = (sale: Sale) => { setViewing(null); setFormKey(k => k + 1); setForm({ sale }); };
   const afterSave = async () => {
     reaccionar("ingreso", form?.sale ? "Venta corregida" : "Venta cargada");

@@ -1,23 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, MoreVertical, ScanBarcode } from "lucide-react";
+import { ChevronDown, ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { isEmployee } from "@/lib/account";
+import { useNuevo } from "@/lib/nuevo";
+import { foldText } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { MotionList } from "@/components/ui/motion-list";
 import { Fab } from "@/components/ui/fab";
+import { CollapsibleSearch, FilterBar, FilterChip, FilterRow } from "@/components/ui/filters";
 import { ledgerAmount } from "@/components/movimientos/Ledger";
 import ProductTour from "@/components/ProductTour";
 import { productsIntroSteps } from "@/components/business/tours";
-import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, LoadError, SCREEN_TITLE } from "@/components/business/ui";
+import { EmptyState, LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { ProductFormModal, PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
+import { StockInForm } from "@/components/business/StockInForm";
 import { StockMovementModal, type StockAction } from "@/components/business/StockMovementModal";
 import { StockHistoryModal } from "@/components/business/StockHistoryModal";
+import { ProductSheet, type ProductAction } from "@/components/business/ProductSheet";
 import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
 import { UnknownCodeSheet } from "@/components/business/UnknownCodeSheet";
 import type { StockLevel } from "@/components/business/types";
@@ -25,11 +29,15 @@ import { productByCode, type Product } from "@/lib/sales";
 
 const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
+/** Lo que entra: un producto ya elegido, un código nuevo para crearlo, o nada (se busca en el form). */
+type StockIn = { productId?: number; code?: string; fromScan?: boolean };
+
 /**
- * El catálogo de un negocio y su stock. Lo que se vende con un toque desde
- * Ventas; los que llevan stock muestran cuánto hay, y en rojo cuando quedó en
- * negativo (se vendió algo cuya producción no se cargó). Los archivados quedan
- * abajo, plegados: no se borran porque las ventas viejas los siguen nombrando.
+ * El catálogo de un negocio y su stock. Tocar un producto abre su ficha (contar,
+ * merma, movimientos, editar); lo que entra o se produce se carga con el + de
+ * la barra ("Entró mercadería o produje"), que también crea el producto si no
+ * existe. Los archivados quedan abajo, plegados: no se borran porque las
+ * ventas viejas los siguen nombrando.
  *
  * "Escanear" carga stock con el código del envase: un código conocido abre el
  * ingreso de ese producto, y al guardarlo la cámara vuelve, así se recibe un
@@ -47,16 +55,18 @@ export default function ProductosPage() {
   const [levels, setLevels] = useState<Record<number, StockLevel>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [detail, setDetail] = useState<number | null>(null);
   const [editing, setEditing] = useState<Product | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [moving, setMoving] = useState<{ action: StockAction; productId?: number; fromScan?: boolean } | null>(null);
+  const [stockIn, setStockIn] = useState<StockIn | null>(null);
+  const [moving, setMoving] = useState<{ action: StockAction; product: Product } | null>(null);
   // `feedback`: lo último que se cargó, para verlo al volver a la cámara.
   const [scan, setScan] = useState<{ feedback?: ScanResult; skipCode?: string } | null>(null);
   const [unknownCode, setUnknownCode] = useState<string | null>(null);
-  const [creatingCode, setCreatingCode] = useState<string | null>(null);
   const [history, setHistory] = useState<Product | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const wantsProduce = useRef(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [lowOnly, setLowOnly] = useState(false);
 
   const load = async () => {
     const [p, s] = await Promise.all([
@@ -65,11 +75,6 @@ export default function ProductosPage() {
     ]);
     setProducts(p.data);
     setLevels(Object.fromEntries(s.data.map(l => [l.product_id, l])));
-    // `?produccion=1`, el acceso de Inicio. Sin productos no hay nada que cargar.
-    if (wantsProduce.current) {
-      wantsProduce.current = false;
-      if (p.data.some(x => x.is_active)) setMoving({ action: "produccion" });
-    }
   };
   // Sin esto, un error de red se leía como "todavía no cargaste productos".
   const retry = () => {
@@ -78,50 +83,54 @@ export default function ProductosPage() {
     load().catch(() => setLoadError(true)).finally(() => setLoading(false));
   };
   useEffect(() => {
+    // `?produccion=1` es el acceso "Producción" de Inicio: lo mismo que el +.
     if (new URLSearchParams(window.location.search).get("produccion") === "1") {
-      wantsProduce.current = true;
+      setStockIn({});
       router.replace("/productos");
     }
     retry();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // "Entró mercadería o produje" en el + de la barra (`?entro=1` si venía de otra pantalla).
+  useNuevo(() => setStockIn({}), "entro");
+  // El formulario necesita la lista para buscar: se abre cuando terminó de cargar.
+  const openStockIn = !loading && stockIn !== null;
 
   const active = products.filter(p => p.is_active);
   const archived = products.filter(p => !p.is_active);
-  const close = () => { setEditing(null); setCreating(false); setMoving(null); setCreatingCode(null); setUnknownCode(null); };
-  const onSaved = async () => { close(); await load(); };
-  const stockSaved = async (action: StockAction) => {
-    const text = action === "merma" ? "Merma cargada"
-      : action === "conteo" ? "Conteo guardado"
-      : action === "compra" ? "Ingreso cargado" : "Producción cargada";
-    const scanned = moving?.fromScan ? products.find(p => p.id === moving.productId) : undefined;
-    // Volviendo a la cámara, la t quedaría tapada: lo dice el aviso del escáner.
-    if (!scanned) reaccionar("guardado", text);
-    await onSaved();
-    if (scanned) setScan({ feedback: { tone: "ok", text: `${text}: ${scanned.name}` }, skipCode: scanned.barcode ?? undefined });
+  const isLow = (p: Product) => p.track_stock && !!levels[p.id]?.alert;
+  const lowCount = active.filter(isLow).length;
+  const term = foldText(search.trim());
+  const shown = active.filter(p => (!lowOnly || isLow(p)) && (!term || foldText(p.name).includes(term) || p.barcode === search.trim()));
+  const detailProduct = products.find(p => p.id === detail);
+  const takenCodes = products.flatMap(p => (p.barcode ? [p.barcode] : []));
+
+  const closeStockIn = () => setStockIn(null);
+
+  const onAction = (p: Product, action: ProductAction) => {
+    if (action === "entro") setStockIn({ productId: p.id });
+    else if (action === "conteo" || action === "merma") setMoving({ action, product: p });
+    else if (action === "historial") setHistory(p);
+    else setEditing(p);
   };
-  const startStock = (productId: number) => setMoving({ action: "produccion", productId, fromScan: true });
 
   const onScan = (code: string): ScanResult | void => {
     const p = productByCode(products, code);
-    if (p && p.is_active) { setScan(null); startStock(p.id); return; }
+    if (p && p.is_active) { setScan(null); setStockIn({ productId: p.id, fromScan: true }); return; }
     if (p) return { tone: "warn", text: `${p.name} está archivado. Restauralo para cargarle stock.` };
     if (!canEdit) return { tone: "warn", text: "Ese código no está en tus productos. Lo carga el dueño o un socio." };
     setScan(null);
-    if (active.length === 0) setCreatingCode(code);
+    if (active.length === 0) setStockIn({ code, fromScan: true });
     else setUnknownCode(code);
   };
   const steps = useMemo(() => productsIntroSteps({ canEdit }), [canEdit]);
-  // Un producto de reventa no se "produce": entra.
-  const movingAction: StockAction = moving?.action === "produccion" && products.find(p => p.id === moving.productId)?.kind === "reventa"
-    ? "compra" : moving?.action ?? "produccion";
 
   const stockLine = (p: Product) => {
     const level = levels[p.id];
     if (!p.track_stock || !level) return null;
     const n = Number(level.on_hand);
     if (level.alert === "negativo") {
-      return <span className="text-destructive font-medium">Stock {qty(n)}: cargá la producción</span>;
+      return <span className="text-destructive font-medium">Stock {qty(n)}: cargá {p.kind === "elaborado" ? "la producción" : "lo que entró"}</span>;
     }
     return (
       <span className="inline-flex items-center gap-1.5">
@@ -136,21 +145,26 @@ export default function ProductosPage() {
       {!loading && !loadError && active.length > 0 && <ProductTour tourId="products-intro" steps={steps} />}
       <div className="flex items-center justify-between gap-3">
         <h1 className={SCREEN_TITLE}>Productos</h1>
-        <div className="flex items-center gap-2 shrink-0">
-          {!loading && !loadError && (active.length > 0 || canEdit) && (
-            <button data-tour="products-scan" onClick={() => setScan({})} aria-label="Escanear un código" title="Escanear un código"
-              className="w-11 h-11 rounded-full bg-card border border-border text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100">
-              <ScanBarcode className="w-5 h-5" />
-            </button>
-          )}
-          {active.length > 0 && (
-            <button data-tour="products-produce" onClick={() => setMoving({ action: "produccion" })}
-              className="h-11 px-4 rounded-full bg-ink text-background font-semibold text-[14.5px] active:scale-[0.97] transition-transform duration-100">
-              Cargar producción
-            </button>
-          )}
-        </div>
+        {!loading && !loadError && (active.length > 0 || canEdit) && (
+          <button data-tour="products-scan" onClick={() => setScan({})} aria-label="Escanear un código" title="Escanear un código"
+            className="w-11 h-11 shrink-0 rounded-full bg-card border border-border text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100">
+            <ScanBarcode className="w-5 h-5" />
+          </button>
+        )}
       </div>
+
+      {!loading && !loadError && active.length > 0 && (
+        <FilterBar>
+          <FilterRow>
+            <CollapsibleSearch open={searchOpen} onOpen={() => setSearchOpen(true)}
+              onClose={() => { setSearch(""); setSearchOpen(false); }}
+              value={search} onChange={setSearch} placeholder="Buscar un producto" />
+            {!searchOpen && lowCount > 0 && (
+              <FilterChip label={`Poco stock (${lowCount})`} active={lowOnly} onClick={() => setLowOnly(v => !v)} />
+            )}
+          </FilterRow>
+        </FilterBar>
+      )}
 
       {loading ? (
         <div className="space-y-px" aria-busy="true">
@@ -162,12 +176,17 @@ export default function ProductosPage() {
       ) : active.length === 0 ? (
         canEdit
           ? <EmptyState text="Todavía no cargaste productos. Sin productos igual podés vender: en Ventas se pone el total."
-              action="Agregar producto" onAction={() => setCreating(true)} />
+              action="Agregar producto" onAction={() => setStockIn({})} />
           : <EmptyState text="Todavía no hay productos cargados. Los carga el dueño o un socio." />
+      ) : shown.length === 0 ? (
+        <p className="px-2 py-3 text-[15.5px] text-muted-foreground">
+          {term ? "Ningún producto se llama así." : "Nada con poco stock."}
+        </p>
       ) : (
         <MotionList className="px-2" data-tour="products-list">
-          {active.map((p, i) => (
-            <div key={p.id} className="min-h-[64px] py-2 flex items-center gap-2 border-b border-border last:border-b-0" data-testid="product-row">
+          {shown.map(p => (
+            <button type="button" key={p.id} onClick={() => setDetail(p.id)} data-testid="product-row" data-no-press
+              className="w-full min-h-[64px] py-2 flex items-center gap-3 text-left border-b border-border last:border-b-0 active:bg-ink/[0.03]">
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-[15.5px] text-foreground truncate">{p.name}</p>
                 <p className="text-sm text-muted-foreground truncate">
@@ -177,41 +196,7 @@ export default function ProductosPage() {
               <span className={`shrink-0 tabular-nums ${p.sale_price !== null && p.sale_price !== "" ? "font-medium text-base text-foreground" : "text-sm text-muted-foreground"}`}>
                 {p.sale_price !== null && p.sale_price !== "" ? ledgerAmount(p.sale_price) : "Sin precio"}
               </span>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <button title="Acciones" aria-label={`Acciones de ${p.name}`} data-tour={i === 0 ? "products-menu" : undefined}
-                    className="-mr-2 w-11 h-11 shrink-0 rounded-full text-muted-foreground flex items-center justify-center active:bg-ink/[0.06] outline-none">
-                    <MoreVertical className="w-5 h-5" />
-                  </button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content align="end" sideOffset={4} className={GLASS_MENU}>
-                    <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setMoving({ action: "produccion", productId: p.id })}>
-                      {p.kind === "reventa" ? "Ingreso" : "Producción"}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setMoving({ action: "conteo", productId: p.id })}>
-                      Contar lo que queda
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setMoving({ action: "merma", productId: p.id })}>
-                      Merma
-                    </DropdownMenu.Item>
-                    {p.track_stock && (
-                      <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setHistory(p)}>
-                        Movimientos
-                      </DropdownMenu.Item>
-                    )}
-                    {canEdit && (
-                      <>
-                        <DropdownMenu.Separator className="h-px bg-ink/[0.08] my-1" />
-                        <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setEditing(p)}>
-                          Editar
-                        </DropdownMenu.Item>
-                      </>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            </div>
+            </button>
           ))}
         </MotionList>
       )}
@@ -234,40 +219,59 @@ export default function ProductosPage() {
         </MotionList>
       )}
 
-      {canEdit && <Fab label="Nuevo producto" data-tour="products-add" onClick={() => setCreating(true)} />}
+      {/* En la compu, y en el celular de un empleado: el + de la barra no está. */}
+      {!loading && !loadError && (active.length > 0 || canEdit) && (
+        <Fab label="Entró mercadería o produje" data-tour="products-add" onClick={() => setStockIn({})} />
+      )}
 
-      {(creating || editing) && (
-        <ProductFormModal takenCodes={products.flatMap(p => (p.barcode ? [p.barcode] : []))} product={editing ?? undefined} onClose={close}
-          onSaved={saved => {
-            reaccionar("guardado", !editing ? "Producto creado"
-              : saved.is_active === editing.is_active ? "Producto guardado"
+      {/* La ficha se esconde mientras está abierto lo que se abrió desde ella, y vuelve al terminar. */}
+      {detailProduct && detailProduct.is_active && !stockIn && !moving && !editing && !history && (
+        <ProductSheet product={detailProduct} level={levels[detailProduct.id]} canEdit={canEdit}
+          onAction={a => onAction(detailProduct, a)} onClose={() => setDetail(null)}
+          onArchived={async () => {
+            setDetail(null);
+            reaccionar("guardado", "Producto archivado");
+            await load();
+          }} />
+      )}
+      {editing && (
+        <ProductFormModal takenCodes={takenCodes} product={editing} onClose={() => setEditing(null)}
+          onSaved={async saved => {
+            reaccionar("guardado", saved.is_active === editing.is_active ? "Producto guardado"
               : saved.is_active ? "Producto restaurado" : "Producto archivado");
-            return onSaved();
+            if (!saved.is_active) setDetail(null);
+            setEditing(null);
+            await load();
+          }} />
+      )}
+      {openStockIn && (
+        <StockInForm products={products} levels={levels} canCreate={canEdit}
+          productId={stockIn?.productId} initialCode={stockIn?.code}
+          onClose={closeStockIn}
+          onSaved={async ({ product, text }) => {
+            const fromScan = stockIn?.fromScan;
+            closeStockIn();
+            // Volviendo a la cámara, la t quedaría tapada: lo dice el aviso del escáner.
+            if (!fromScan) reaccionar("guardado", text);
+            await load();
+            if (fromScan) setScan({ feedback: { tone: "ok", text: `${text}: ${product.name}` }, skipCode: product.barcode ?? undefined });
           }} />
       )}
       {moving && (
-        <StockMovementModal
-          action={movingAction}
-          products={moving.productId ? products : (active.some(p => p.kind === "elaborado") ? active.filter(p => p.kind === "elaborado") : active)}
-          productId={moving.productId}
-          onSaved={() => stockSaved(movingAction)}
-          onClose={close}
-        />
-      )}
-      {creatingCode && (
-        <ProductFormModal takenCodes={products.flatMap(p => (p.barcode ? [p.barcode] : []))} initialBarcode={creatingCode} onClose={close}
-          onSaved={async saved => {
-            reaccionar("guardado", "Producto creado");
-            await onSaved();
-            startStock(saved.id);
+        <StockMovementModal action={moving.action} product={moving.product} onClose={() => setMoving(null)}
+          onSaved={async () => {
+            reaccionar("guardado", moving.action === "merma" ? "Merma cargada" : "Conteo guardado");
+            setMoving(null);
+            await load();
           }} />
       )}
       {unknownCode && (
-        <UnknownCodeSheet code={unknownCode} products={products} onClose={close}
-          onCreate={() => { setCreatingCode(unknownCode); setUnknownCode(null); }}
+        <UnknownCodeSheet code={unknownCode} products={products} onClose={() => setUnknownCode(null)}
+          onCreate={() => { setStockIn({ code: unknownCode, fromScan: true }); setUnknownCode(null); }}
           onAssigned={async saved => {
-            await onSaved();
-            startStock(saved.id);
+            setUnknownCode(null);
+            await load();
+            setStockIn({ productId: saved.id, fromScan: true });
           }} />
       )}
       {scan && (

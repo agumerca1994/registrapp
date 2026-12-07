@@ -56,7 +56,8 @@ const MOBILE_TAB_HREFS = ["/dashboard", "/expenses", "/tarjetas"];
 
 // Un negocio ve sólo lo que tiene sentido en un comercio: sin divisas,
 // créditos, objetivos, inversiones, compartidos ni macro (las rutas, en lib/account.ts). En la tab bar
-// va lo de todos los días: vender, gastar y los productos.
+// van vender y los productos, con el + en el medio como en un hogar; Egresos pasa a "Más",
+// porque gastar se carga desde el +.
 const BUSINESS_NAV: NavItem[] = [
   { href: "/dashboard", label: "Inicio", icon: LayoutDashboard },
   { href: "/ventas", label: "Ventas", icon: ShoppingBag },
@@ -67,7 +68,7 @@ const BUSINESS_NAV: NavItem[] = [
   { href: "/calendario", label: "Calendario de pagos", icon: CalendarDays },
   { href: "/settings", label: "Configuración", icon: Settings },
 ];
-const BUSINESS_TAB_HREFS = ["/dashboard", "/ventas", "/expenses", "/productos"];
+const BUSINESS_TAB_HREFS = ["/dashboard", "/ventas", "/productos"];
 
 // Un empleado ve sólo lo que carga: ventas y productos (lib/account.ts).
 const EMPLOYEE_NAV: NavItem[] = [
@@ -197,6 +198,7 @@ const MORE_HINTS: Record<string, string> = {
   "/settings": "Cuenta y avisos",
   "/proveedores": "A quién le pagás",
   "/tarjetas": "Resúmenes y cuotas",
+  "/expenses": "Lo que pagaste",
 };
 
 interface MoreToday {
@@ -298,8 +300,9 @@ export default function Sidebar() {
   const pendingHrefs = usePendingHrefs();
   const { mobileTabs, moreItems } = useNav();
   const isMoreActive = moreItems.some((item) => isNavActive(pathname, item.href));
-  // Un negocio tiene cuatro pestañas y su propio + en cada pantalla; un hogar, tres y el + en el medio.
-  const household = !isBusiness(appUser);
+  // Hogar y negocio: tres pestañas y el + en el medio. Un empleado, sus tres
+  // pestañas y el + de cada pantalla (carga ventas y stock, nada más).
+  const withAdd = !isEmployee(appUser);
   const tabLink = ({ href, label, short, icon: Icon, tour, also }: NavItem) => {
     const active = isNavActive(pathname, href, also);
     return (
@@ -346,8 +349,8 @@ export default function Sidebar() {
         className={`md:hidden fixed left-3 right-3 z-40 ${GLASS_BAR} rounded-full shadow-flota flex items-stretch h-[70px] px-1.5`}
         style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
       >
-        {(household ? mobileTabs.slice(0, 2) : mobileTabs).map(tabLink)}
-        {household && (
+        {(withAdd ? mobileTabs.slice(0, 2) : mobileTabs).map(tabLink)}
+        {withAdd && (
           <button
             onClick={() => setAddOpen(true)}
             aria-label="Agregar"
@@ -357,7 +360,7 @@ export default function Sidebar() {
             <Plus className="w-6 h-6" strokeWidth={2.2} />
           </button>
         )}
-        {household && mobileTabs.slice(2).map(tabLink)}
+        {withAdd && mobileTabs.slice(2).map(tabLink)}
         <button
           onClick={() => setMoreOpen(true)}
           className={cn(
@@ -378,7 +381,7 @@ export default function Sidebar() {
       </nav>
 
       <MoreSheet open={moreOpen} onOpenChange={setMoreOpen} />
-      {household && <AddSheet open={addOpen} onOpenChange={setAddOpen} />}
+      {withAdd && <AddSheet open={addOpen} onOpenChange={setAddOpen} />}
     </>
   );
 }
