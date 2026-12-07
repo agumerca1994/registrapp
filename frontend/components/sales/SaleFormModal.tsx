@@ -34,8 +34,10 @@ function priceText(p: Product): string {
  * - El botón queda deshabilitado mientras guarda y la venta lleva un
  *   `client_ref`: un doble toque o un reintento no la cargan dos veces.
  * - Un error deja el formulario abierto con todo lo cargado.
- * - Con productos que tienen código, "Escanear" los suma con la cámara, y una
- *   pistola lectora los suma sin abrir nada (`useScannerKeys`).
+ * - Con productos que tienen código, "Escanear" suma uno con la cámara y se
+ *   cierra: el producto queda a la vista, y para otro se vuelve a tocar. Un
+ *   código que no está deja el escáner abierto con el aviso. Una pistola
+ *   lectora los suma sin abrir nada (`useScannerKeys`).
  *
  * Eliminar una venta está en su ficha (`SaleSheet`).
  */
@@ -243,8 +245,13 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
       </FormSheet>
       {/* Hermano de la hoja, no adentro: ver BarcodeScanner. */}
       {scanning && (
-        <BarcodeScanner stacked title="Escaneá los productos" hint="Uno por uno. Para sumar otro igual, alejalo y volvé a acercarlo."
-          onClose={() => setScanning(false)} onCode={addByCode} />
+        <BarcodeScanner stacked title="Escaneá el producto"
+          onClose={() => setScanning(false)}
+          onCode={code => {
+            const result = addByCode(code);
+            if (result.tone === "ok") { setScanning(false); return; }
+            return result;
+          }} />
       )}
     </>
   );

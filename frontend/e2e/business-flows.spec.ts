@@ -269,10 +269,14 @@ test("código de barras: se asigna al escanear, el ingreso suma y la venta lo ag
 
     // 3. En la venta: con el escáner y con la pistola lectora.
     await page.goto("/ventas?nueva=1");
+    // Una lectura que encuentra el producto cierra el escáner y lo deja en la venta.
     await page.getByRole("button", { name: "Escanear", exact: true }).click();
     await scannerInput().fill(code);
     await page.getByRole("button", { name: "Buscar" }).click();
-    await expect(page.getByText(`${name} agregado`)).toBeVisible();
+    await expect(scannerInput()).toHaveCount(0);
+    await expect(page.getByTestId("sale-line").filter({ hasText: name })).toContainText("1");
+    // Uno que no está deja el escáner abierto con el aviso.
+    await page.getByRole("button", { name: "Escanear", exact: true }).click();
     await scannerInput().fill("NO-EXISTE");
     await page.getByRole("button", { name: "Buscar" }).click();
     await expect(page.getByText("El código NO-EXISTE no está en tus productos")).toBeVisible();
