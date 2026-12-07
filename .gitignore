@@ -50,3 +50,6 @@ tools/brand/mocks/tero-mocks.html
 
 # Salida del lienzo de la marca (se regenera con tools/brand/lienzo/build.py)
 tools/brand/lienzo/tood-lienzo.html
+
+# El .wasm del lector de códigos de barras: lo copia scripts/copy-zxing-wasm.mjs en predev/prebuild.
+frontend/public/vendor/

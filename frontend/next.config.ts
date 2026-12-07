@@ -20,7 +20,8 @@ const CSP = [
   "default-src 'self'",
   // Next inyecta su bootstrap inline; sacar 'unsafe-inline' de script-src exige
   // pasar a nonces por middleware, que es un cambio aparte.
-  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com",
+  // 'wasm-unsafe-eval': el lector de códigos de barras de iPhone es WebAssembly.
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
@@ -53,7 +54,8 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // La cámara, sólo para este sitio: el escáner de códigos de barras del negocio.
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
 ];
 
 // El login con Google corre en el dominio de la app (authDomain = app.tood.com.ar) y no en
