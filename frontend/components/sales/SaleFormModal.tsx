@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, ScanBarcode, Trash2 } from "lucide-react";
+import { Minus, Plus, ScanBarcode, Search, Trash2, X } from "lucide-react";
 import api from "@/lib/api";
 import { useScannerKeys } from "@/lib/barcode";
-import { formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
+import { foldText, formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { usePaymentMethods } from "@/lib/payment-methods";
@@ -24,6 +24,9 @@ function priceText(p: Product): string {
     Number(p.sale_price).toLocaleString("es-AR", { maximumFractionDigits: 2 });
 }
 
+/** Cuántos productos se sugieren en la fila de una venta. */
+const SUGGESTED = 6;
+
 /**
  * Cargar una venta en el mostrador: tocar productos, ajustar cantidades y
  * cobrar. Pensado para hacerse rápido con una mano.
@@ -33,8 +36,9 @@ function priceText(p: Product): string {
  *   lo cobrado es la verdad de la plata.
  * - Cobrar pregunta cómo se pagó con los medios activos del negocio
  *   (`ChargeSheet`); con uno solo activo cobra directo con ése.
- * - Los productos van en una sola fila que se desliza, primero los que más
- *   se vendieron en los últimos 60 días (`GET /sales/ranking`).
+ * - Las sugerencias son los 6 productos que más se vendieron en los últimos
+ *   60 días (`GET /sales/ranking`), completados por nombre si no llegan a 6.
+ *   El resto se encuentra con la lupa del principio de la fila.
  * - El botón queda deshabilitado mientras guarda y la venta lleva un
  *   `client_ref`: un doble toque o un reintento no la cargan dos veces.
  * - Un error deja el formulario abierto con todo lo cargado.
@@ -63,6 +67,8 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const [charging, setCharging] = useState(false);
   const { methods: allMethods, active: activeMethods, loaded: methodsLoaded } = usePaymentMethods();
   const [ranking, setRanking] = useState<number[]>([]);
+  // null = la fila de sugerencias; un texto = buscando en todo el catálogo.
+  const [query, setQuery] = useState<string | null>(null);
   useEffect(() => {
     api.get<number[]>("/sales/ranking").then(r => setRanking(r.data)).catch(() => {});
   }, []);
@@ -121,11 +127,17 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const fromLines = linesTotal(draft);
   const active = useMemo(() => products.filter(p => p.is_active), [products]);
   // Lo que más sale primero; lo que no se vendió en 60 días, por nombre.
-  const suggestions = useMemo(() => {
+  const ordered = useMemo(() => {
     const pos = new Map(ranking.map((id, i) => [id, i]));
     return [...active].sort((a, b) =>
       (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity) || a.name.localeCompare(b.name, "es"));
   }, [active, ranking]);
+  const searchable = active.length > SUGGESTED;
+  const suggestions = useMemo(() => {
+    if (query === null) return ordered.slice(0, SUGGESTED);
+    const term = foldText(query.trim());
+    return term ? ordered.filter(p => foldText(p.name).includes(term)) : ordered;
+  }, [ordered, query]);
   // Sin ningún producto con código, escanear no encontraría nada.
   const scannable = active.some(p => p.barcode);
   useScannerKeys(scannable && !scanning, code => {
@@ -200,7 +212,31 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
               // Alto fijo: un catálogo largo no puede empujar cómo se cobró fuera de la hoja.
               // Una sola fila que se desliza: un catálogo largo no empuja nada.
               <div data-tour="sale-products" className="-mx-3.5">
+                {query !== null && (
+                  <div className="px-3.5 pb-2">
+                    <div className="relative">
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                      <input autoFocus className={`${FIELD} !mt-0 pl-10 pr-11`} placeholder="Buscar un producto"
+                        aria-label="Buscar un producto en la venta" value={query} onChange={e => setQuery(e.target.value)}
+                        onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); if (e.key === "Escape") setQuery(null); }} />
+                      <button type="button" onClick={() => setQuery(null)} aria-label="Cerrar la búsqueda"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-muted-foreground">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <ScrollRow gap="gap-2" className="px-3.5 py-0.5">
+                {/* Primero: al final de la fila sólo se veía deslizando. */}
+                {searchable && query === null && (
+                  <button type="button" onClick={() => setQuery("")} aria-label="Buscar otro producto"
+                    className="shrink-0 inline-flex items-center justify-center w-11 min-h-[44px] rounded-full border border-border bg-card text-[#3B2FB3] active:scale-[0.97] transition-transform duration-100">
+                    <Search className="w-4 h-4" />
+                  </button>
+                )}
+                {query !== null && suggestions.length === 0 && (
+                  <p className="min-h-[44px] flex items-center text-sm text-muted-foreground">No hay un producto con ese nombre.</p>
+                )}
                 {suggestions.map(p => {
                   const inSale = draft.lines.some(l => l.product_id === p.id);
                   return (

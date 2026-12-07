@@ -49,6 +49,19 @@ async function clearDay(a: Api, day: string) {
   if (summary.close) await a.del(`/sales/close/${day}`);
 }
 
+/** El chip de un producto en "Nueva venta". La fila sugiere sólo los 6 más
+ *  vendidos: uno recién creado puede no estar, y entonces se busca con la lupa. */
+async function saleChip(page: Page, name: string) {
+  const chip = page.getByRole("button", { name: new RegExp(name) });
+  const lupa = page.getByRole("button", { name: "Buscar otro producto" });
+  await expect(chip.or(lupa).first()).toBeVisible();
+  if (!(await chip.isVisible())) {
+    await lupa.click();
+    await page.getByLabel("Buscar un producto en la venta").fill(name);
+  }
+  return chip;
+}
+
 const form = (page: Page) => page.locator("form").filter({ has: page.getByLabel("Descripción") });
 // El combo que sigue a un rótulo: los campos del formulario no tienen
 // aria-label propio, y por posición se rompen apenas cambia el orden.
@@ -123,7 +136,7 @@ test("producto → venta → dos ventas a la vez → cierre → Inicio", async (
     // 1. Una venta desde la pantalla: tocar el producto dos veces y cobrar.
     await page.reload();
     await page.getByRole("button", { name: "Nueva venta" }).click();
-    const chip = page.getByRole("button", { name: new RegExp(`E2E Empanada ${stamp}`) });
+    const chip = await saleChip(page, `E2E Empanada ${stamp}`);
     await chip.click();
     await chip.click();
     await expect(page.getByLabel("Cantidad")).toHaveText("2");
@@ -291,7 +304,7 @@ test("por kilo: se crea vendiéndose por kilo, la producción y el stock van en 
     // La venta no suma de a uno: pide cuántos kilos.
     await page.goto("/ventas");
     await page.getByRole("button", { name: "Nueva venta" }).click();
-    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await (await saleChip(page, name)).click();
     await page.getByLabel(`Kilos de ${name}`).fill("0,5");
     await page.getByRole("button", { name: /^Cobrar/ }).click();
     await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
