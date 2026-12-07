@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, ScanBarcode, Trash2 } from "lucide-react";
 import api from "@/lib/api";
 import { useScannerKeys } from "@/lib/barcode";
-import { formatARS, getErrorMessage } from "@/lib/utils";
+import { formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { usePaymentMethods } from "@/lib/payment-methods";
@@ -73,18 +73,31 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
 
   const set = (patch: Partial<SaleDraft>) => { setError(null); setDraft(d => ({ ...d, ...patch })); };
 
+  // Lo que se vende por kilo no suma de a uno: se agrega vacío y se tipean los kilos.
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const addProduct = (p: Product) => {
     setError(null);
+    const byKg = p.unit === "kg";
+    const existing = draftRef.current.lines.find(l => l.product_id === p.id);
+    if (byKg && existing) { setFocusKey(existing.key); return; }
+    const key = newLineKey();
+    if (byKg) setFocusKey(key);
     setDraft(d => {
-      const existing = d.lines.find(l => l.product_id === p.id);
+      const current = d.lines.find(l => l.product_id === p.id);
       return {
         ...d,
-        lines: existing
-          ? d.lines.map(l => (l === existing ? { ...l, qty: l.qty + 1 } : l))
-          : [...d.lines, { key: newLineKey(), product_id: p.id, description: "", qty: 1, unit_price: priceText(p) }],
+        lines: current && !byKg
+          ? d.lines.map(l => (l === current ? { ...l, qty: l.qty + 1 } : l))
+          : current ? d.lines
+          : [...d.lines, byKg
+              ? { key, product_id: p.id, description: "", qty: 0, qtyText: "", unit_price: priceText(p) }
+              : { key, product_id: p.id, description: "", qty: 1, unit_price: priceText(p) }],
       };
     });
   };
+  const setKilos = (key: string, text: string) =>
+    set({ lines: draft.lines.map(l => (l.key === key ? { ...l, qtyText: text, qty: parseAmount(text || "0") } : l)) });
+  const removeLine = (key: string) => set({ lines: draft.lines.filter(l => l.key !== key) });
 
   const addByCode = (code: string): ScanResult => {
     const p = productByCode(products, code);
@@ -92,6 +105,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
     if (!p.is_active) return { tone: "warn", text: `${p.name} está archivado` };
     const qty = (draftRef.current.lines.find(l => l.product_id === p.id)?.qty ?? 0) + 1;
     addProduct(p);
+    if (p.unit === "kg") return { tone: "ok", text: `${p.name}: poné cuántos kilos` };
     return { tone: "ok", text: qty > 1 ? `${p.name}: van ${qty}` : `${p.name} agregado` };
   };
   const changeQty = (key: string, delta: number) =>
@@ -211,7 +225,22 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
               <div className="rounded-[22px] bg-white/70 border border-white/80 px-3.5 divide-y divide-ink/[0.08]">
                 {draft.lines.map(l => {
                   const product = l.product_id ? products.find(p => p.id === l.product_id) : null;
-                  const qtyControls = (
+                  const byKg = product?.unit === "kg";
+                  const qtyControls = byKg ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <label className="relative">
+                        <input type="text" inputMode="decimal" pattern="[0-9.,]*" placeholder="0,5"
+                          className={`${FIELD} !mt-0 !w-[92px] !pr-9 text-right tabular-nums`} aria-label={`Kilos de ${product!.name}`}
+                          autoFocus={focusKey === l.key} onFocus={() => focusKey === l.key && setFocusKey(null)}
+                          value={l.qtyText ?? Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })}
+                          onChange={e => setKilos(l.key, e.target.value)} />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none">kg</span>
+                      </label>
+                      <button type="button" onClick={() => removeLine(l.key)} aria-label="Quitar" className={stepper}>
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
                     <div className="flex items-center gap-1 shrink-0">
                       <button type="button" onClick={() => changeQty(l.key, -1)} aria-label={l.qty <= 1 ? "Quitar" : "Uno menos"} className={stepper}>
                         {l.qty <= 1 ? <Trash2 className="w-4 h-4" /> : <Minus className="w-4 h-4" />}
@@ -251,6 +280,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                             className="w-24 tabular-nums bg-transparent text-muted-foreground border-b border-ink/15 outline-none focus:border-primary"
                             placeholder="Precio" aria-label="Precio unitario"
                             value={l.unit_price} onChange={e => updateLine(l.key, { unit_price: e.target.value })} />
+                          {byKg && <span>el kilo</span>}
                         </label>
                       </div>
                       {qtyControls}

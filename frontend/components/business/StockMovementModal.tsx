@@ -7,7 +7,7 @@ import { getErrorMessage, parseAmount } from "@/lib/utils";
 import { DateField, FIELD, FieldLabel, FormGrid } from "@/components/ui/form";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { OptionalLabel } from "@/components/business/StockInForm";
-import { businessToday, type Product } from "@/lib/sales";
+import { businessToday, qtyQuestion, type Product } from "@/lib/sales";
 
 export type StockAction = "conteo" | "merma";
 
@@ -26,7 +26,7 @@ export function StockMovementModal({ action, product, onSaved, onClose }: {
   onSaved: () => void | Promise<void>;
   onClose: () => void;
 }) {
-  const copy = COPY[action];
+  const copy = { ...COPY[action], qty: qtyQuestion(product.unit, action === "conteo" ? "quedan" : "se perdieron") };
   const [qty, setQty] = useState("");
   const [day, setDay] = useState(businessToday());
   const [notes, setNotes] = useState("");

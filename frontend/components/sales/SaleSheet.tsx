@@ -58,7 +58,9 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
             </SheetRow>
           ))}
       {sale.lines.length > 1 && sale.lines.map(l => (
-        <SheetRow key={l.id} label={`${Number(l.qty).toLocaleString("es-AR")} × ${lineName(l, products)}`}>
+        <SheetRow key={l.id} label={products.find(p => p.id === l.product_id)?.unit === "kg"
+          ? `${Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg de ${lineName(l, products)}`
+          : `${Number(l.qty).toLocaleString("es-AR")} × ${lineName(l, products)}`}>
           {l.unit_price !== null && <span className="tabular-nums">{formatARS(Number(l.unit_price) * Number(l.qty))}</span>}
         </SheetRow>
       ))}

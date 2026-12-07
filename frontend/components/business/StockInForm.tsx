@@ -9,11 +9,11 @@ import { DateField, FIELD, FieldLabel, FormGrid, SegmentedToggle } from "@/compo
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
 import type { StockLevel } from "@/components/business/types";
-import { businessToday, productByCode, type Product } from "@/lib/sales";
+import { businessToday, productByCode, qtyQuestion, qtyWithUnit, type Product } from "@/lib/sales";
+import { UNIT_LABELS } from "@/components/business/ProductFormModal";
 
 type Kind = Product["kind"];
 
-const qtyText = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
 /**
  * "Entró mercadería o produje": sumar stock, y si el producto no existe,
@@ -41,6 +41,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(!!initialCode && canCreate);
   const [newKind, setNewKind] = useState<Kind>(initialCode ? "reventa" : "elaborado");
+  const [newUnit, setNewUnit] = useState<Product["unit"]>("unidad");
   const [newPrice, setNewPrice] = useState("");
   const [newCode, setNewCode] = useState(initialCode ?? "");
   const [scanning, setScanning] = useState(false);
@@ -55,6 +56,10 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
 
   const kind: Kind | null = creating ? newKind : selected?.kind ?? null;
   const produced = kind === "elaborado";
+  const unit: Product["unit"] = creating ? newUnit : selected?.unit ?? "unidad";
+  const qtyText = (n: number | string) => qtyWithUnit(n, unit);
+  const priceLabel = newUnit === "kg" ? "Precio del kilo" : newUnit === "porcion" ? "Precio de la porción" : "Precio de venta";
+  const question = qtyQuestion(unit, produced ? "hiciste" : "entraron");
   const term = foldText(query.trim());
   const matches = term ? active.filter(p => foldText(p.name).includes(term) || p.barcode === query.trim()) : active;
   const exact = active.some(p => foldText(p.name) === term);
@@ -63,7 +68,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
 
   const pick = (p: Product) => { setSelected(p); setCreating(false); setQuery(""); setError(""); };
   const startCreate = () => { setCreating(true); setSelected(null); setError(""); };
-  const reset = () => { setSelected(null); setCreating(false); setNewCode(""); setNewPrice(""); setError(""); };
+  const reset = () => { setSelected(null); setCreating(false); setNewCode(""); setNewPrice(""); setNewUnit("unidad"); setError(""); };
 
   const onScan = (code: string): ScanResult | void => {
     if (creating) { setNewCode(code); setScanning(false); return; }
@@ -93,7 +98,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
     try {
       if (creating) {
         const { data } = await api.post<Product>("/products", {
-          name: query.trim(), kind: newKind, unit: "unidad",
+          name: query.trim(), kind: newKind, unit: newUnit,
           sale_price: newPrice.trim() ? parseAmount(newPrice) : null,
           barcode: cleanCode(newCode) || null,
         });
@@ -128,7 +133,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
     : "Guardar";
   const stockOf = (p: Product) => {
     const l = levels[p.id];
-    return p.track_stock && l ? `Hay ${qtyText(l.on_hand)}` : null;
+    return p.track_stock && l ? `Hay ${qtyWithUnit(l.on_hand, p.unit)}` : null;
   };
 
   return (
@@ -203,12 +208,21 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
                     No crear
                   </button>
                 </div>
+                <div>
+                  <FieldLabel>Se vende por</FieldLabel>
+                  <SegmentedToggle<Product["unit"]>
+                    ariaLabel="Se vende por"
+                    value={newUnit}
+                    onChange={setNewUnit}
+                    options={(Object.keys(UNIT_LABELS) as Product["unit"][]).map(u => ({ value: u, label: UNIT_LABELS[u] }))}
+                  />
+                </div>
                 <FormGrid>
                   <div>
-                    <FieldLabel hint="(opcional)">Precio de venta</FieldLabel>
+                    <FieldLabel hint="(opcional)">{priceLabel}</FieldLabel>
                     <div className="relative">
                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5 text-muted-foreground pointer-events-none">$</span>
-                      <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={`${FIELD} !pl-7`} aria-label="Precio de venta"
+                      <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={`${FIELD} !pl-7`} aria-label={priceLabel}
                         placeholder="1.500" value={newPrice} onChange={e => setNewPrice(e.target.value)} />
                     </div>
                   </div>
@@ -230,9 +244,9 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
 
             <FormGrid>
               <div>
-                <FieldLabel hint={creating ? "(opcional)" : undefined}>{produced ? "Cuántas hiciste" : "Cuántas entraron"}</FieldLabel>
+                <FieldLabel hint={creating ? "(opcional)" : undefined}>{question}</FieldLabel>
                 <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={FIELD}
-                  aria-label={produced ? "Cuántas hiciste" : "Cuántas entraron"} autoFocus={!!productId}
+                  aria-label={question} autoFocus={!!productId}
                   value={qty} onChange={e => setQty(e.target.value)} />
               </div>
               <div>

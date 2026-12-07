@@ -25,9 +25,8 @@ import { ProductSheet, type ProductAction } from "@/components/business/ProductS
 import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
 import { UnknownCodeSheet } from "@/components/business/UnknownCodeSheet";
 import type { StockLevel } from "@/components/business/types";
-import { productByCode, type Product } from "@/lib/sales";
+import { productByCode, qtyWithUnit, type Product } from "@/lib/sales";
 
-const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
 /** Lo que entra: un producto ya elegido, un código nuevo para crearlo, o nada (se busca en el form). */
 type StockIn = { productId?: number; code?: string; fromScan?: boolean };
@@ -130,12 +129,12 @@ export default function ProductosPage() {
     if (!p.track_stock || !level) return null;
     const n = Number(level.on_hand);
     if (level.alert === "negativo") {
-      return <span className="text-destructive font-medium">Stock {qty(n)}: cargá {p.kind === "elaborado" ? "la producción" : "lo que entró"}</span>;
+      return <span className="text-destructive font-medium">Stock {qtyWithUnit(n, p.unit)}: cargá {p.kind === "elaborado" ? "la producción" : "lo que entró"}</span>;
     }
     return (
       <span className="inline-flex items-center gap-1.5">
         {level.alert === "bajo" && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />}
-        Hay {qty(n)}{level.alert === "bajo" ? " (poco)" : ""}
+        Hay {qtyWithUnit(n, p.unit)}{level.alert === "bajo" ? " (poco)" : ""}
       </span>
     );
   };

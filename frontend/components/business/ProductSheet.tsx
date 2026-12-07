@@ -12,7 +12,7 @@ import { OverlayLayer, useOverlay } from "@/lib/overlay";
 import { GLASS_SHEET, VIOLET } from "@/components/ui/glass";
 import { PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
 import { STOCK_KIND_LABELS, type StockLevel, type StockMovement } from "@/components/business/types";
-import type { Product } from "@/lib/sales";
+import { qtyWithUnit, type Product } from "@/lib/sales";
 
 const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 const signed = (n: number) => `${n > 0 ? "+" : "−"}${qty(Math.abs(n))}`;
@@ -91,11 +91,16 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
             {tracked ? (
               <div className={`${VIOLET} rounded-[26px] px-4 pt-3.5 pb-4`} data-testid="product-stock">
                 <p className="text-sm text-white/75">{onHand < 0 ? "Quedó en negativo" : "Hay"}</p>
-                <p className="text-[40px] font-medium leading-[1.1] tracking-[-0.04em] tabular-nums">{qty(onHand)}</p>
+                <p className="text-[40px] font-medium leading-[1.1] tracking-[-0.04em] tabular-nums">
+                  {qty(onHand)}
+                  {product.unit !== "unidad" && (
+                    <span className="ml-1.5 text-xl text-white/80">{product.unit === "kg" ? "kg" : Math.abs(onHand) === 1 ? "porción" : "porciones"}</span>
+                  )}
+                </p>
                 <p className="mt-1 text-sm text-white/80">
                   {level!.alert === "negativo" ? `Se vendió más de lo cargado: cargá ${elaborado ? "la producción" : "lo que entró"}.`
-                    : level!.alert === "bajo" ? `Llegó al mínimo (${qty(level!.min_stock ?? 0)}).`
-                    : level!.min_stock !== null ? `Mínimo ${qty(level!.min_stock)}` : " "}
+                    : level!.alert === "bajo" ? `Llegó al mínimo (${qtyWithUnit(level!.min_stock ?? 0, product.unit)}).`
+                    : level!.min_stock !== null ? `Mínimo ${qtyWithUnit(level!.min_stock, product.unit)}` : " "}
                 </p>
               </div>
             ) : (
@@ -138,7 +143,7 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
                           {STOCK_KIND_LABELS[m.kind]}
                           <span className="text-muted-foreground"> · {isToday(parseISO(m.movement_date)) ? "hoy" : format(parseISO(m.movement_date), "d MMM", { locale: es }).replace(".", "")}</span>
                         </span>
-                        <span className="shrink-0 font-medium tabular-nums">{signed(Number(m.qty))}</span>
+                        <span className="shrink-0 font-medium tabular-nums">{signed(Number(m.qty))}{product.unit === "kg" ? " kg" : ""}</span>
                       </div>
                     ))}
                   </div>

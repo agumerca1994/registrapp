@@ -41,6 +41,28 @@ export interface Product {
   is_active: boolean;
 }
 
+type Unit = Product["unit"];
+
+const fmtQty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
+
+/** Una cantidad con su unidad: "2,5 kg", "8 porciones", "24" (las unidades no la llevan). */
+export function qtyWithUnit(n: number | string, unit: Unit): string {
+  const v = Number(n);
+  if (unit === "kg") return `${fmtQty(v)} kg`;
+  if (unit === "porcion") return `${fmtQty(v)} ${Math.abs(v) === 1 ? "porción" : "porciones"}`;
+  return fmtQty(v);
+}
+
+/**
+ * La pregunta de cantidad según cómo se vende: "Cuántos kilos hiciste",
+ * "Cuántas porciones quedan", "Cuántas entraron". `verb` va conjugado.
+ */
+export function qtyQuestion(unit: Unit, verb: string): string {
+  if (unit === "kg") return `Cuántos kilos ${verb}`;
+  if (unit === "porcion") return `Cuántas porciones ${verb}`;
+  return `Cuántas ${verb}`;
+}
+
 /** El producto con ese código, archivado o no. */
 export function productByCode(products: Product[], code: string): Product | undefined {
   return products.find(p => p.barcode === code);
@@ -91,6 +113,8 @@ export interface SaleLineDraft {
   /** Sólo en una línea libre. */
   description: string;
   qty: number;
+  /** Lo que se tipea en una línea por kilo ("0,5"); en las demás no está y la cantidad va con + y −. */
+  qtyText?: string;
   /** Como se escribe ("1.500"); vacío = sin precio. */
   unit_price: string;
 }
@@ -174,7 +198,7 @@ export function validateSale(d: SaleDraft): string | null {
   if (!(total > 0)) return d.lines.length ? "Poné cuánto se cobró." : "Elegí productos o poné el total cobrado.";
   for (const l of d.lines) {
     if (!l.product_id && !l.description.trim()) return "Cada línea necesita un producto o una descripción.";
-    if (!(l.qty > 0)) return "La cantidad tiene que ser mayor a cero.";
+    if (!(l.qty > 0)) return l.qtyText !== undefined ? "Poné cuántos kilos." : "La cantidad tiene que ser mayor a cero.";
   }
   if (d.split) {
     const second = parseAmount(d.split.amount || "0");
@@ -210,7 +234,9 @@ export function saleSummary(sale: Sale, products: Product[]): string {
   if (!sale.lines.length) return "Venta rápida";
   return sale.lines.map(l => {
     const name = l.product_id ? products.find(p => p.id === l.product_id)?.name ?? "Producto" : l.description;
+    const product = l.product_id ? products.find(p => p.id === l.product_id) : undefined;
     const qty = Number(l.qty);
+    if (product?.unit === "kg") return `${fmtQty(qty)} kg de ${name}`;
     return `${Number.isInteger(qty) ? qty : qty.toLocaleString("es-AR")} × ${name}`;
   }).join(", ");
 }
