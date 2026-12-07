@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String,
+    Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String,
     UniqueConstraint, func, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -89,8 +89,23 @@ class Product(Base):
     # El color de sus barras en Inicio ("#rrggbb"): se elige al azar al crearlo,
     # distinto de los que ya tienen los otros productos del negocio.
     color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    # Sube con cada foto nueva (NULL = sin foto). Va en la URL de la foto, así el
+    # navegador la guarda para siempre y una foto nueva es otra dirección.
+    photo_rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ProductPhoto(Base):
+    """La foto de un producto, ya achicada en el celular. En su propia tabla:
+    listar productos no la arrastra, y la base la cubre en los backups."""
+    __tablename__ = "product_photos"
+
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    mime: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
 # Los medios con que arranca todo negocio, en el orden en que se muestran. La

@@ -282,6 +282,40 @@ test("entró mercadería: un producto que no existe se crea y suma en el mismo p
   }
 });
 
+test("nuevo producto con foto: se achica, se sube y se ve en la lista y en la ficha", async ({ page, request }) => {
+  const stamp = Date.now();
+  const name = `E2E Tarta ${stamp}`;
+  // 16×16 naranja: alcanza para que el navegador la decodifique y la achique.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN4FqVBEmIY1TCqYfhqAAAhaGgQjOlHIAAAAABJRU5ErkJggg==", "base64");
+  await page.goto("/productos");
+  const a = api(request, await tokenOf(page));
+  try {
+    await page.getByRole("button", { name: "Nuevo producto" }).click();
+    await page.getByLabel("Nombre").fill(name);
+    await page.getByTestId("product-photo-input").setInputFiles({ name: "tarta.png", mimeType: "image/png", buffer: png });
+    await expect(page.getByRole("button", { name: "Cambiar la foto" })).toBeVisible();
+    await page.getByRole("button", { name: "Crear", exact: true }).click();
+
+    const row = page.getByTestId("product-row").filter({ hasText: name });
+    await expect(row.locator("img")).toBeVisible();
+    const created = (await a.get("/products")).find((p: { name: string }) => p.name === name);
+    expect(created.photo_rev).toBe(1);
+
+    await row.click();
+    await expect(page.getByTestId("product-photo").locator("img")).toBeVisible();
+
+    // Editar y sacarla: la lista vuelve a la inicial.
+    await page.getByRole("button", { name: "Editar" }).click();
+    await page.getByRole("button", { name: "Sacar la foto" }).click();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(row.locator("img")).toHaveCount(0);
+    expect((await a.get("/products")).find((p: { name: string }) => p.name === name).photo_rev).toBeNull();
+  } finally {
+    const created = (await a.get("/products?include_inactive=true")).find((p: { name: string }) => p.name === name);
+    if (created) await a.patch(`/products/${created.id}`, { is_active: false });
+  }
+});
+
 test("por kilo: se crea vendiéndose por kilo, la producción y el stock van en kilos y la venta pide los kilos", async ({ page, request }) => {
   const stamp = Date.now();
   const day = businessToday();

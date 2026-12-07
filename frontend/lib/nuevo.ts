@@ -9,17 +9,17 @@ const EVENT = "tood:nuevo";
  * estás ahí, navegar a la misma ruta no vuelve a montar la página y no pasaría
  * nada, así que se avisa con un evento.
  */
-export function pedirNuevo() {
-  window.dispatchEvent(new Event(EVENT));
+export function pedirNuevo(which = "") {
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: which }));
 }
 
 /**
  * Abre el formulario de alta al llegar con `?{param}=1` y cada vez que se pide
  * con `pedirNuevo`. La marca se borra de la URL para que recargar o volver
- * atrás no lo reabra. Sin `param`, sólo escucha el evento (Egresos lee su URL
+ * atrás no lo reabra. `which` elige cuál de las altas de la pantalla abre. Sin `param`, sólo escucha el evento (Egresos lee su URL
  * por su cuenta, porque el bot le pasa el formulario lleno).
  */
-export function useNuevo(open: () => void, param?: string) {
+export function useNuevo(open: () => void, param?: string, which = "") {
   const latest = useRef(open);
   latest.current = open;
 
@@ -32,8 +32,10 @@ export function useNuevo(open: () => void, param?: string) {
         latest.current();
       }
     }
-    const handler = () => latest.current();
+    // Una pantalla con dos altas (Productos: el producto y lo que entró) las
+    // distingue por `which`; sin nada, es la de siempre.
+    const handler = (e: Event) => { if (((e as CustomEvent).detail ?? "") === which) latest.current(); };
     window.addEventListener(EVENT, handler);
     return () => window.removeEventListener(EVENT, handler);
-  }, [param]);
+  }, [param, which]);
 }

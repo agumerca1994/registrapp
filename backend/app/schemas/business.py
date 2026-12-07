@@ -76,6 +76,7 @@ class ProductOut(BaseModel):
     min_stock: Decimal | None = None
     barcode: str | None = None
     color: str | None = None
+    photo_rev: int | None = None
     is_active: bool = True
 
 

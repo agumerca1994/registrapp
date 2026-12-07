@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ScanBarcode } from "lucide-react";
+import { ChevronDown, Plus, ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { isEmployee } from "@/lib/account";
@@ -19,6 +19,7 @@ import { productsIntroSteps } from "@/components/business/tours";
 import { EmptyState, LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { ProductFormModal, PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
 import { StockInForm } from "@/components/business/StockInForm";
+import { ProductThumb } from "@/components/business/ProductPhoto";
 import { StockMovementModal } from "@/components/business/StockMovementModal";
 import { StockHistoryModal } from "@/components/business/StockHistoryModal";
 import { ProductSheet, type ProductAction } from "@/components/business/ProductSheet";
@@ -92,6 +93,9 @@ export default function ProductosPage() {
   }, []);
   // "Entró mercadería o produje" en el + de la barra (`?entro=1` si venía de otra pantalla).
   useNuevo(() => setStockIn({}), "entro");
+  // "Nuevo producto" en el + (sólo en Productos) y en el botón de la compu.
+  const [creating, setCreating] = useState(false);
+  useNuevo(() => { if (canEdit) setCreating(true); }, "nuevo", "producto");
   // El formulario necesita la lista para buscar: se abre cuando terminó de cargar.
   const openStockIn = !loading && stockIn !== null;
 
@@ -144,6 +148,13 @@ export default function ProductosPage() {
       {!loading && !loadError && active.length > 0 && <ProductTour tourId="products-intro" steps={steps} />}
       <div className="flex items-center justify-between gap-3">
         <h1 className={SCREEN_TITLE}>Productos</h1>
+        {/* En el celular está en el + de la barra; en la compu, acá. */}
+        {canEdit && !loading && !loadError && (
+          <button onClick={() => setCreating(true)}
+            className="hidden md:inline-flex ml-auto items-center gap-1.5 min-h-[44px] px-4 rounded-full bg-card border border-border text-[15px] font-semibold text-foreground active:scale-[0.97] transition-transform duration-100">
+            <Plus className="w-4 h-4" /> Nuevo producto
+          </button>
+        )}
         {!loading && !loadError && (active.length > 0 || canEdit) && (
           <button data-tour="products-scan" onClick={() => setScan({})} aria-label="Escanear un código" title="Escanear un código"
             className="w-11 h-11 shrink-0 rounded-full bg-card border border-border text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100">
@@ -175,7 +186,7 @@ export default function ProductosPage() {
       ) : active.length === 0 ? (
         canEdit
           ? <EmptyState text="Todavía no cargaste productos. Sin productos igual podés vender: en Ventas se pone el total."
-              action="Agregar producto" onAction={() => setStockIn({})} />
+              action="Agregar producto" onAction={() => setCreating(true)} />
           : <EmptyState text="Todavía no hay productos cargados. Los carga el dueño o un socio." />
       ) : shown.length === 0 ? (
         <p className="px-2 py-3 text-[15.5px] text-muted-foreground">
@@ -186,6 +197,7 @@ export default function ProductosPage() {
           {shown.map(p => (
             <button type="button" key={p.id} onClick={() => setDetail(p.id)} data-testid="product-row" data-no-press
               className="w-full min-h-[64px] py-2 flex items-center gap-3 text-left border-b border-border last:border-b-0 active:bg-ink/[0.03]">
+              <ProductThumb product={p} />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-[15.5px] text-foreground truncate">{p.name}</p>
                 <p className="text-sm text-muted-foreground truncate">
@@ -230,6 +242,14 @@ export default function ProductosPage() {
           onArchived={async () => {
             setDetail(null);
             reaccionar("guardado", "Producto archivado");
+            await load();
+          }} />
+      )}
+      {creating && (
+        <ProductFormModal takenCodes={takenCodes} onClose={() => setCreating(false)}
+          onSaved={async saved => {
+            setCreating(false);
+            reaccionar("guardado", `${saved.name} creado`);
             await load();
           }} />
       )}

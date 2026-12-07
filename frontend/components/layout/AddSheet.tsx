@@ -31,10 +31,12 @@ const HERE: Record<string, { label: string; hint: string }> = {
   "/calendario": { label: "Agregar un recordatorio", hint: "Un pago que no querés olvidar" },
 };
 
-// En un negocio, lo que se agrega en Proveedores, Tarjetas y Calendario.
-// Ventas y Productos no van: ya son "Vendí" y "Entró mercadería".
-const BUSINESS_HERE: Record<string, { label: string; hint: string }> = {
+// En un negocio, lo que se agrega en Proveedores, Productos, Tarjetas y
+// Calendario. Ventas no va: ya es "Vendí". `which` elige el alta cuando la
+// pantalla tiene más de una (Productos: el producto o lo que entró).
+const BUSINESS_HERE: Record<string, { label: string; hint: string; which?: string }> = {
   "/proveedores": { label: "Nuevo proveedor o empleado", hint: "A quien le pagás" },
+  "/productos": { label: "Nuevo producto", hint: "Con foto, precio y código, sin sumar stock", which: "producto" },
   "/tarjetas": HERE["/tarjetas"],
   "/calendario": HERE["/calendario"],
 };
@@ -158,7 +160,7 @@ function BusinessAddSheet({ open, onOpenChange, employee }: { open: boolean; onO
     else router.push(href);
   };
   const actions = [
-    ...(here ? [{ label: here.label, hint: here.hint, run: () => { onOpenChange(false); pedirNuevo(); } }] : []),
+    ...(here ? [{ label: here.label, hint: here.hint, run: () => { onOpenChange(false); pedirNuevo(here.which); } }] : []),
     { label: "Vendí", hint: "Una venta, con productos o el total", run: () => go("/ventas?nueva=1", "/ventas") },
     { label: "Entró mercadería o produje", hint: "Suma stock. Si el producto no existe, lo creás ahí", run: () => go("/productos?entro=1", "/productos") },
     ...(employee ? [] : [{ label: "Gasté o pagué", hint: "Una compra, un proveedor, un sueldo", run: () => go("/expenses?nuevo=1", "/expenses") }]),

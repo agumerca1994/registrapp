@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus, ScanBarcode, Search, X } from "lucide-react";
 import api from "@/lib/api";
 import { cleanCode, generateEan13 } from "@/lib/barcode";
+import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
 import { foldText, getErrorMessage, parseAmount } from "@/lib/utils";
 import { DateField, FIELD, FieldLabel, FormGrid, SegmentedToggle } from "@/components/ui/form";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
@@ -44,6 +45,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
   const [newUnit, setNewUnit] = useState<Product["unit"]>("unidad");
   const [newPrice, setNewPrice] = useState("");
   const [newCode, setNewCode] = useState(initialCode ?? "");
+  const [newPhoto, setNewPhoto] = useState<PhotoDraft | null>(null);
   const [scanning, setScanning] = useState(false);
   const [qty, setQty] = useState("");
   const [day, setDay] = useState(businessToday());
@@ -68,7 +70,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
 
   const pick = (p: Product) => { setSelected(p); setCreating(false); setQuery(""); setError(""); };
   const startCreate = () => { setCreating(true); setSelected(null); setError(""); };
-  const reset = () => { setSelected(null); setCreating(false); setNewCode(""); setNewPrice(""); setNewUnit("unidad"); setError(""); };
+  const reset = () => { setSelected(null); setCreating(false); setNewCode(""); setNewPrice(""); setNewUnit("unidad"); setNewPhoto(null); setError(""); };
 
   const onScan = (code: string): ScanResult | void => {
     if (creating) { setNewCode(code); setScanning(false); return; }
@@ -95,6 +97,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
     setError("");
     let product = selected;
     let created = false;
+    let photoFailed = false;
     try {
       if (creating) {
         const { data } = await api.post<Product>("/products", {
@@ -104,6 +107,10 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
         });
         product = data;
         created = true;
+        // La foto no frena la carga: si falla, se avisa y se pone desde Editar.
+        if (newPhoto?.blob) {
+          try { product = await applyPhoto(data, newPhoto); } catch { photoFailed = true; }
+        }
       }
       if (amount > 0) {
         await api.post("/stock/movements", {
@@ -112,9 +119,10 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
           expires_on: showExpiry && expires ? expires : null,
         });
       }
-      const text = created
+      const text = (created
         ? (amount > 0 ? `${product!.name} creado, con ${qtyText(amount)}` : `${product!.name} creado`)
-        : product!.kind === "elaborado" ? "Producción cargada" : "Ingreso cargado";
+        : product!.kind === "elaborado" ? "Producción cargada" : "Ingreso cargado")
+        + (photoFailed ? ". La foto no se pudo subir: ponela desde Editar" : "");
       await onSaved({ product: product!, text, created });
     } catch (err) {
       // Si el producto se creó y lo que falló fue el stock, queda elegido:
@@ -197,16 +205,22 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
 
             {creating && (
               <div className="rounded-[22px] bg-accent/60 border border-[#CFC9E4] p-3 space-y-3" data-testid="new-product">
-                <div className="flex items-center justify-between gap-2">
-                  <SegmentedToggle<Kind>
-                    ariaLabel="Tipo de producto"
-                    value={newKind}
-                    onChange={setNewKind}
-                    options={[{ value: "elaborado", label: "Elaborado" }, { value: "reventa", label: "Reventa" }]}
-                  />
-                  <button type="button" onClick={reset} className="shrink-0 min-h-[40px] px-1.5 text-sm font-semibold text-muted-foreground">
-                    No crear
-                  </button>
+                {/* La foto al lado del tipo: el nombre ya es lo que se buscó arriba. */}
+                <div className="flex items-start gap-3">
+                  <PhotoPicker url={newPhoto?.url ?? null} onChange={setNewPhoto} size={80} />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex justify-end -mt-1">
+                      <button type="button" onClick={reset} className="shrink-0 min-h-[40px] px-1.5 text-sm font-semibold text-muted-foreground">
+                        No crear
+                      </button>
+                    </div>
+                    <SegmentedToggle<Kind>
+                      ariaLabel="Tipo de producto"
+                      value={newKind}
+                      onChange={setNewKind}
+                      options={[{ value: "elaborado", label: "Elaborado" }, { value: "reventa", label: "Reventa" }]}
+                    />
+                  </div>
                 </div>
                 <div>
                   <FieldLabel>Se vende por</FieldLabel>

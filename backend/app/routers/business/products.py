@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import ProductCreate, ProductOut, ProductUpdate
-from app.services.business import products as products_service
+from app.services.business import product_photos, products as products_service
 
 # El catálogo lo ve cualquiera del negocio (hace falta para cargar una venta);
 # lo arman y lo cambian el dueño y los socios.
@@ -41,5 +41,56 @@ async def update_product(
     tenant_id = actor.user.tenant_id
     product = await products_service.assert_owns_product(db, tenant_id, product_id)
     await products_service.update_product(db, product, tenant_id, body.model_dump(exclude_unset=True))
+    await db.commit()
+    return product
+
+
+async def _read_photo(file: UploadFile) -> bytes:
+    """Con techo y en pedazos: el backend corre con un solo worker, y un upload
+    sin límite se lleva puesta la API de todos."""
+    buf = bytearray()
+    while chunk := await file.read(64 * 1024):
+        buf.extend(chunk)
+        if len(buf) > product_photos.MAX_PHOTO_BYTES:
+            raise HTTPException(413, "La foto es muy pesada.")
+    return bytes(buf)
+
+
+@router.get("/{product_id}/photo")
+async def get_product_photo(
+    product_id: int,
+    actor: Actor = Depends(get_staff_user),
+    db: AsyncSession = Depends(get_db),
+):
+    photo = await product_photos.get_photo(db, actor.user.tenant_id, product_id)
+    if photo is None:
+        raise HTTPException(404, "Ese producto no tiene foto.")
+    # La URL lleva ?v=<photo_rev>: una foto nueva es otra dirección, así ésta
+    # se puede guardar para siempre. Privada: es de un negocio.
+    return Response(photo.content, media_type=photo.mime,
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.put("/{product_id}/photo", response_model=ProductOut)
+async def put_product_photo(
+    product_id: int,
+    file: UploadFile = File(...),
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    product = await products_service.assert_owns_product(db, actor.user.tenant_id, product_id)
+    await product_photos.set_photo(db, product, await _read_photo(file))
+    await db.commit()
+    return product
+
+
+@router.delete("/{product_id}/photo", response_model=ProductOut)
+async def delete_product_photo(
+    product_id: int,
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    product = await products_service.assert_owns_product(db, actor.user.tenant_id, product_id)
+    await product_photos.delete_photo(db, product)
     await db.commit()
     return product

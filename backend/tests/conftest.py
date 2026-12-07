@@ -53,7 +53,7 @@ from app.models.currency_operation import CurrencyOperation  # noqa: E402
 from app.models.mortgage import MortgageLoan  # noqa: E402
 from app.models.payment_reminder import PaymentReminder  # noqa: E402
 from app.models.macro_variable import MacroVariable  # noqa: E402
-from app.models.business import Payee, PaymentMethod, Product, Sale, SaleLine, SalePayment, StockMovement  # noqa: E402
+from app.models.business import Payee, PaymentMethod, Product, ProductPhoto, Sale, SaleLine, SalePayment, StockMovement  # noqa: E402
 from app.models.contact import SharedContact, TenantContact  # noqa: E402
 from app.models.app_log import AppLog  # noqa: E402
 from app.models.bot_case import BotCase  # noqa: E402
@@ -112,6 +112,7 @@ _TABLES = [
     # Negocio.
     Payee.__table__,
     Product.__table__,
+    ProductPhoto.__table__,
     Sale.__table__,
     SaleLine.__table__,
     SalePayment.__table__,
