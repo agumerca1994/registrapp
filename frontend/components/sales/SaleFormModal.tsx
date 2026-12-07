@@ -211,15 +211,40 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
               <div className="rounded-[22px] bg-white/70 border border-white/80 px-3.5 divide-y divide-ink/[0.08]">
                 {draft.lines.map(l => {
                   const product = l.product_id ? products.find(p => p.id === l.product_id) : null;
+                  const qtyControls = (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button type="button" onClick={() => changeQty(l.key, -1)} aria-label={l.qty <= 1 ? "Quitar" : "Uno menos"} className={stepper}>
+                        {l.qty <= 1 ? <Trash2 className="w-4 h-4" /> : <Minus className="w-4 h-4" />}
+                      </button>
+                      <span className="w-7 text-center text-[17px] font-medium tabular-nums" aria-label="Cantidad">{l.qty}</span>
+                      <button type="button" onClick={() => changeQty(l.key, 1)} aria-label="Uno más" className={stepper}>
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                  if (!product) {
+                    // Otra cosa: qué y cuánto, los dos como campos de verdad. El
+                    // precio subrayado de un producto acá no se encontraba.
+                    return (
+                      <div key={l.key} className="py-2.5 space-y-2" data-testid="sale-line">
+                        <input className={`${FIELD} !mt-0`} placeholder="Qué se vendió" aria-label="Descripción"
+                          value={l.description} onChange={e => updateLine(l.key, { description: e.target.value })} />
+                        <div className="flex items-center gap-2">
+                          <label className="relative min-w-0 flex-1">
+                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+                            <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={`${FIELD} !mt-0 !pl-7 tabular-nums`}
+                              placeholder="Precio" aria-label="Precio unitario"
+                              value={l.unit_price} onChange={e => updateLine(l.key, { unit_price: e.target.value })} />
+                          </label>
+                          {qtyControls}
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <div key={l.key} className="flex items-center gap-2 py-2" data-testid="sale-line">
                       <div className="min-w-0 flex-1">
-                        {product ? (
-                          <p className="text-[15px] font-semibold text-foreground truncate">{product.name}</p>
-                        ) : (
-                          <input className={`${FIELD} !mt-0 !py-1.5`} placeholder="Qué se vendió" aria-label="Descripción"
-                            value={l.description} onChange={e => updateLine(l.key, { description: e.target.value })} />
-                        )}
+                        <p className="text-[15px] font-semibold text-foreground truncate">{product.name}</p>
                         <label className="mt-0.5 flex items-baseline gap-1 text-sm text-muted-foreground">
                           $
                           <input type="text" inputMode="decimal" pattern="[0-9.,]*"
@@ -228,15 +253,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                             value={l.unit_price} onChange={e => updateLine(l.key, { unit_price: e.target.value })} />
                         </label>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button type="button" onClick={() => changeQty(l.key, -1)} aria-label={l.qty <= 1 ? "Quitar" : "Uno menos"} className={stepper}>
-                          {l.qty <= 1 ? <Trash2 className="w-4 h-4" /> : <Minus className="w-4 h-4" />}
-                        </button>
-                        <span className="w-7 text-center text-[17px] font-medium tabular-nums" aria-label="Cantidad">{l.qty}</span>
-                        <button type="button" onClick={() => changeQty(l.key, 1)} aria-label="Uno más" className={stepper}>
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {qtyControls}
                     </div>
                   );
                 })}
