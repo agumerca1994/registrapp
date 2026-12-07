@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import api from "@/lib/api";
-import { formatARS, getErrorMessage } from "@/lib/utils";
+import { formatARS, formatARSRound, getErrorMessage } from "@/lib/utils";
+import { Chip } from "@/components/ui/chip";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { EntrySheet, SheetActions, SheetRow } from "@/components/movimientos/EntrySheet";
 import { saleTime } from "@/components/sales/SaleRow";
 import { usePaymentMethods } from "@/lib/payment-methods";
-import { saleSummary, type Product, type Sale } from "@/lib/sales";
+import { type Product, type Sale } from "@/lib/sales";
 
 const lineName = (line: Sale["lines"][number], products: Product[]) =>
   line.product_id ? products.find(p => p.id === line.product_id)?.name ?? "Producto" : line.description ?? "";
@@ -34,10 +35,15 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
     }
   };
 
-  // Con una sola línea o un solo medio, el título y la hora ya lo dijeron: no se repite.
-  const [only] = sale.payments;
+  const split = sale.payments.length > 1;
   return (
-    <EntrySheet date={sale.sale_date} title={saleSummary(sale, products)} amount={formatARS(sale.total)} positive onClose={onClose}
+    <EntrySheet date={sale.sale_date} time={saleTime(sale)}
+      chips={sale.payments.map(p => (
+        <Chip key={p.method} tone="violet">
+          {labelOf(p.method)}{split && <span className="tabular-nums font-medium">{formatARSRound(p.amount)}</span>}
+        </Chip>
+      ))}
+      title={sale.lines.length ? "Venta" : "Venta rápida"} amount={formatARS(sale.total)} positive onClose={onClose}
       footer={
         <>
           {dayClosed && (
@@ -49,18 +55,10 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
           <SheetActions question="¿Eliminar esta venta? No se puede deshacer." keepLabel="No, dejarla" onEdit={onEdit} onDelete={remove} />
         </>
       }>
-      <SheetRow label="Hora">{saleTime(sale)}</SheetRow>
-      {sale.payments.length === 1
-        ? <SheetRow label="Se cobró con">{labelOf(only.method)}</SheetRow>
-        : sale.payments.map(p => (
-            <SheetRow key={p.method} label={labelOf(p.method)}>
-              <span className="tabular-nums">{formatARS(p.amount)}</span>
-            </SheetRow>
-          ))}
-      {sale.lines.length > 1 && sale.lines.map(l => (
+      {sale.lines.map(l => (
         <SheetRow key={l.id} label={products.find(p => p.id === l.product_id)?.unit === "kg"
           ? `${Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg de ${lineName(l, products)}`
-          : `${Number(l.qty).toLocaleString("es-AR")} × ${lineName(l, products)}`}>
+          : `${Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} × ${lineName(l, products)}`}>
           {l.unit_price !== null && <span className="tabular-nums">{formatARS(Number(l.unit_price) * Number(l.qty))}</span>}
         </SheetRow>
       ))}

@@ -16,7 +16,7 @@ import { Fab } from "@/components/ui/fab";
 import { SegmentedToggle } from "@/components/ui/form";
 import { SummaryCard, SummaryHeader, SummaryGrid, SummaryCell, SummaryFigure, ChainRow, SummaryTotal } from "@/components/ui/summary-card";
 import { usePaymentMethods } from "@/lib/payment-methods";
-import { businessToday, type DaySummary, type PaymentMethod, type Product } from "@/lib/sales";
+import { businessToday, draftFromSale, type DaySummary, type PaymentMethod, type Product, type Sale } from "@/lib/sales";
 import { MonthPill } from "@/components/dashboard/MonthPill";
 import type { BreakdownRow } from "@/components/dashboard/BreakdownBarsCard";
 import { BreakdownStrip } from "@/components/movimientos/BreakdownStrip";
@@ -26,6 +26,9 @@ import { BlockFigure, LoadError, SECTION_TITLE } from "@/components/business/ui"
 import { GLASS, GlassEye, HOME_BLOCK, HOME_BLOCK_TOP } from "@/components/ui/glass";
 import { ClosePanel } from "@/components/sales/ClosePanel";
 import { SaleRow } from "@/components/sales/SaleRow";
+import { SaleSheet } from "@/components/sales/SaleSheet";
+import SaleFormModal from "@/components/sales/SaleFormModal";
+import { useReaccion } from "@/components/brand/ToodReaccion";
 
 interface CategoryRow {
   category_name: string; color: string | null;
@@ -149,14 +152,17 @@ function ToResolve({ day, alerts }: { day: DaySummary | null; alerts: BusinessSu
 
 const SALES_SHOWN = 3;
 
-function TodaySales({ day, products }: { day: DaySummary; products: Product[] }) {
-  const router = useRouter();
+/** Las ventas de hoy. Tocar una abre su ficha acá mismo, como en Ventas. */
+function TodaySales({ day, products, onChanged }: { day: DaySummary; products: Product[]; onChanged: () => void }) {
+  const reaccionar = useReaccion();
+  const [viewing, setViewing] = useState<Sale | null>(null);
+  const [editing, setEditing] = useState<Sale | null>(null);
   if (day.tickets.length === 0) return null;
   return (
     <MotionList as="section" className="px-2">
       <h2 className={`${SECTION_TITLE} mb-1`}>Las de hoy</h2>
       {day.tickets.slice(0, SALES_SHOWN).map(t => (
-        <SaleRow key={t.id} sale={t} products={products} onOpen={() => router.push("/ventas")} />
+        <SaleRow key={t.id} sale={t} products={products} onOpen={() => setViewing(t)} />
       ))}
       {day.tickets.length > SALES_SHOWN && (
         <Link href="/ventas" className="mt-2 min-h-[56px] flex items-center justify-between gap-3 rounded-full border border-border bg-card pl-5 pr-2 text-[15.5px] font-semibold active:scale-[0.99] transition-transform duration-100">
@@ -165,6 +171,17 @@ function TodaySales({ day, products }: { day: DaySummary; products: Product[] })
             <ArrowRight className="w-[18px] h-[18px]" />
           </span>
         </Link>
+      )}
+      {viewing && (
+        <SaleSheet sale={viewing} products={products} dayClosed={!!day.close}
+          onEdit={() => { setEditing(viewing); setViewing(null); }}
+          onDeleted={() => { setViewing(null); reaccionar("borrado", "Venta eliminada"); onChanged(); }}
+          onClose={() => setViewing(null)} />
+      )}
+      {editing && (
+        <SaleFormModal sale={editing} initial={draftFromSale(editing)} saleDate={editing.sale_date} products={products}
+          onSaved={() => { setEditing(null); reaccionar("ingreso", "Venta corregida"); onChanged(); }}
+          onClose={() => setEditing(null)} />
       )}
     </MotionList>
   );
@@ -348,7 +365,7 @@ export default function BusinessHome() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
         <div className="space-y-4 min-w-0">
           <ToResolve day={day} alerts={alerts} />
-          {day && <TodaySales day={day} products={products} />}
+          {day && <TodaySales day={day} products={products} onChanged={() => { loadDay(); setMonthTry(n => n + 1); }} />}
         </div>
 
         <div className="space-y-3 min-w-0">
