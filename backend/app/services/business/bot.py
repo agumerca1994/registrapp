@@ -31,6 +31,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.core.access import Actor, assert_staff_day
+from app.services.business import price_lists
 from app.models.business import (
     PRODUCT_KIND_RESALE, SALE_KIND_TICKET, STOCK_KIND_PRODUCTION, STOCK_KIND_PURCHASE,
     Payee, Product, Sale, StockMovement,
@@ -184,7 +185,11 @@ def _payee_id(st: dict) -> int | None:
 async def _products(db, ids) -> dict[int, Product]:
     if not ids:
         return {}
-    return {p.id: p for p in (await db.scalars(select(Product).where(Product.id.in_(ids)))).all()}
+    rows = list((await db.scalars(select(Product).where(Product.id.in_(ids)))).all())
+    # El precio que propone una venta: el de la lista predeterminada.
+    if rows:
+        await price_lists.attach_prices(db, rows[0].tenant_id, rows)
+    return {p.id: p for p in rows}
 
 
 async def _category_named(db, tenant_id: int, name: str) -> ExpenseCategory | None:

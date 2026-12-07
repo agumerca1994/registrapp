@@ -45,7 +45,7 @@ async def test_update_sets_keeps_and_clears_the_barcode(db):
     await products.update_product(db, coca, 1, {"barcode": "7790895000997", "name": "Coca-Cola 1,5 L"})
     assert coca.barcode == "7790895000997"
     # Un PATCH que no lo menciona no lo toca.
-    await products.update_product(db, coca, 1, {"sale_price": None})
+    await products.update_product(db, coca, 1, {"cost": None})
     assert coca.barcode == "7790895000997"
     await products.update_product(db, coca, 1, {"barcode": None})
     assert coca.barcode is None

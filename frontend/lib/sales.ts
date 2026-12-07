@@ -33,6 +33,9 @@ export interface Product {
   name: string;
   kind: "reventa" | "elaborado";
   unit: "unidad" | "porcion" | "kg";
+  /** Lo que le cuesta al negocio: la base de las listas de precios. */
+  cost: number | string | null;
+  /** El precio en la lista predeterminada (lo calcula el backend; no se escribe). */
   sale_price: number | string | null;
   track_stock: boolean;
   min_stock: number | string | null;
@@ -87,6 +90,8 @@ export interface Sale {
   total: number | string;
   source: string;
   notes: string | null;
+  /** La lista de precios con que se vendió. */
+  price_list_id?: number | null;
   created_at: string;
   updated_at: string;
   lines: SaleLine[];
@@ -135,6 +140,8 @@ export interface SaleDraft {
   notes: string;
   /** Lo genera el celular al abrir el formulario: un reintento no duplica. */
   client_ref: string;
+  /** La lista de precios elegida; null = la predeterminada. */
+  price_list_id: number | null;
 }
 
 /** El día de un negocio en la Argentina: hasta las 5 de la mañana sigue siendo
@@ -161,7 +168,7 @@ function newRef(): string {
 export function newSaleDraft(sale_date: string): SaleDraft {
   return {
     sale_date, lines: [], total: "", totalTouched: false,
-    method: "efectivo", split: null, notes: "", client_ref: newRef(),
+    method: "efectivo", split: null, notes: "", client_ref: newRef(), price_list_id: null,
   };
 }
 
@@ -182,6 +189,7 @@ export function draftFromSale(sale: Sale): SaleDraft {
     split: second ? { method: second.method, amount: fmt(second.amount) } : null,
     notes: sale.notes ?? "",
     client_ref: newRef(),
+    price_list_id: sale.price_list_id ?? null,
   };
 }
 
@@ -230,6 +238,7 @@ export function buildSaleBody(d: SaleDraft) {
     payments,
     notes: d.notes.trim() || null,
     client_ref: d.client_ref,
+    price_list_id: d.price_list_id,
   };
 }
 

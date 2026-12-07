@@ -60,7 +60,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
   const produced = kind === "elaborado";
   const unit: Product["unit"] = creating ? newUnit : selected?.unit ?? "unidad";
   const qtyText = (n: number | string) => qtyWithUnit(n, unit);
-  const priceLabel = newUnit === "kg" ? "Precio del kilo" : newUnit === "porcion" ? "Precio de la porción" : "Precio de venta";
+  const priceLabel = newUnit === "kg" ? "Costo del kilo" : newUnit === "porcion" ? "Costo de la porción" : "Costo";
   const question = qtyQuestion(unit, produced ? "hiciste" : "entraron");
   const term = foldText(query.trim());
   const matches = term ? active.filter(p => foldText(p.name).includes(term) || p.barcode === query.trim()) : active;
@@ -102,7 +102,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
       if (creating) {
         const { data } = await api.post<Product>("/products", {
           name: query.trim(), kind: newKind, unit: newUnit,
-          sale_price: newPrice.trim() ? parseAmount(newPrice) : null,
+          cost: newPrice.trim() ? parseAmount(newPrice) : null,
           barcode: cleanCode(newCode) || null,
         });
         product = data;
@@ -237,7 +237,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
                     <div className="relative">
                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5 text-muted-foreground pointer-events-none">$</span>
                       <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={`${FIELD} !pl-7`} aria-label={priceLabel}
-                        placeholder="1.500" value={newPrice} onChange={e => setNewPrice(e.target.value)} />
+                        placeholder="1.000" value={newPrice} onChange={e => setNewPrice(e.target.value)} />
                     </div>
                   </div>
                   <div>

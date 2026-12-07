@@ -131,7 +131,7 @@ test("producto → venta → dos ventas a la vez → cierre → Inicio", async (
   await page.goto("/ventas");
   const a = api(request, await tokenOf(page));
   await clearDay(a, day);
-  const product = await a.post("/products", { name: `E2E Empanada ${stamp}`, sale_price: 1500 });
+  const product = await a.post("/products", { name: `E2E Empanada ${stamp}`, cost: 1500 });
   try {
     // 1. Una venta desde la pantalla: tocar el producto dos veces y cobrar.
     await page.reload();
@@ -183,7 +183,7 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
   const day = businessToday();
   await page.goto("/productos");
   const a = api(request, await tokenOf(page));
-  const product = await a.post("/products", { name: `E2E Milanesa ${stamp}`, sale_price: 5000, track_stock: true });
+  const product = await a.post("/products", { name: `E2E Milanesa ${stamp}`, cost: 5000, track_stock: true });
   const level = async () => {
     const levels: { product_id: number; on_hand: string }[] = await a.get("/stock");
     return Number(levels.find(l => l.product_id === product.id)?.on_hand ?? 0);
@@ -265,13 +265,13 @@ test("entró mercadería: un producto que no existe se crea y suma en el mismo p
     await page.getByLabel("Buscar un producto").fill(name);
     await page.getByRole("option", { name: `Crear «${name}»` }).click();
     await page.getByRole("group", { name: "Tipo de producto" }).getByRole("button", { name: "Reventa" }).click();
-    await page.getByLabel("Precio de venta").fill("1.200");
+    await page.getByLabel("Costo").fill("1.200");
     await page.getByLabel("Cuántas entraron").fill("24");
     await page.getByRole("button", { name: "Crear y sumar 24" }).click();
     await expect(page.getByTestId("product-row").filter({ hasText: name })).toContainText("Hay 24");
     const created = (await a.get("/products")).find((p: { name: string }) => p.name === name);
     expect(created.kind).toBe("reventa");
-    expect(Number(created.sale_price)).toBe(1200);
+    expect(Number(created.cost)).toBe(1200);
   } finally {
     const created = (await a.get("/products?include_inactive=true")).find((p: { name: string }) => p.name === name);
     if (created) {
@@ -316,6 +316,73 @@ test("nuevo producto con foto: se achica, se sube y se ve en la lista y en la fi
   }
 });
 
+test("listas de precios: costo + margen, un precio fijo y la venta con otra lista", async ({ page, request }) => {
+  const stamp = Date.now();
+  const listName = `E2E Mayorista ${stamp}`;
+  const name = `E2E Pastafrola ${stamp}`;
+  const other = `E2E Budín ${stamp}`;
+  await page.goto("/precios");
+  const a = api(request, await tokenOf(page));
+  const product = await a.post("/products", { name, cost: 1000 });
+  const product2 = await a.post("/products", { name: other, cost: 2000 });
+  let listId: number | undefined;
+  try {
+    // La lista: costo + 30%, redondeado a $50. La predeterminada no se toca:
+    // los demás flujos venden al costo con la "General".
+    await page.reload();
+    await page.getByRole("button", { name: "Nueva lista" }).click();
+    await page.getByLabel("Nombre de la lista").fill(listName);
+    await page.getByLabel("Margen sobre el costo").fill("30");
+    await page.getByRole("radiogroup", { name: "Redondeo" }).getByRole("radio", { name: "$50", exact: true }).click();
+    await expect(page.getByTestId("list-example")).toContainText("$ 1.300");
+    await page.getByRole("button", { name: "Crear lista" }).click();
+
+    await page.getByTestId("price-list-row").filter({ hasText: listName }).click();
+    await expect(page.getByRole("heading", { name: listName })).toBeVisible();
+    const row = page.getByTestId("price-row").filter({ hasText: name });
+    await expect(row).toContainText("$ 1.300");
+    listId = Number(page.url().split("/").pop());
+
+    // Un precio fijo le gana al margen.
+    await row.click();
+    await page.getByRole("radiogroup", { name: "De dónde sale el precio" }).getByRole("radio", { name: "Precio fijo" }).click();
+    await page.getByLabel("Precio fijo", { exact: true }).fill("1.250");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(row).toContainText("Precio fijo");
+    await expect(row).toContainText("$ 1.250");
+
+    // Y otro producto queda afuera de la lista.
+    await page.getByTestId("price-row").filter({ hasText: other }).click();
+    await page.getByRole("radiogroup", { name: "De dónde sale el precio" }).getByRole("radio", { name: "No se vende en esta lista" }).click();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(page.getByTestId("price-row").filter({ hasText: other })).toContainText("No se vende en esta lista");
+
+    // La venta: con la predeterminada vale el costo; con la mayorista, el fijo.
+    await page.goto("/ventas?nueva=1");
+    await (await saleChip(page, name)).click();
+    await expect(page.getByLabel("Total cobrado")).toHaveValue("1.000");
+    await page.getByTestId("sale-list").getByRole("combobox").click();
+    await page.getByRole("option", { name: listName }).click();
+    await expect(page.getByLabel("Total cobrado")).toHaveValue("1.250");
+    const lupa = page.getByRole("button", { name: "Buscar otro producto" });
+    if (await lupa.isVisible()) { await lupa.click(); await page.getByLabel("Buscar un producto en la venta").fill(other); }
+    await expect(page.getByRole("button", { name: new RegExp(other) })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Cobrar/ }).click();
+    await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
+    await expect(page.getByRole("heading", { name: "Nueva venta" })).toHaveCount(0);
+    const day: { tickets: { id: number; price_list_id: number; total: string; lines: { product_id: number }[] }[] } =
+      await a.get(`/sales/day/${businessToday()}`);
+    const sale = day.tickets.find(s => s.lines.some(l => l.product_id === product.id));
+    expect(sale?.price_list_id).toBe(listId);
+    expect(Number(sale?.total)).toBe(1250);
+    if (sale) await a.del(`/sales/${sale.id}`);
+  } finally {
+    if (listId) await a.patch(`/price-lists/${listId}`, { is_active: false });
+    await a.patch(`/products/${product.id}`, { is_active: false });
+    await a.patch(`/products/${product2.id}`, { is_active: false });
+  }
+});
+
 test("por kilo: se crea vendiéndose por kilo, la producción y el stock van en kilos y la venta pide los kilos", async ({ page, request }) => {
   const stamp = Date.now();
   const day = businessToday();
@@ -328,7 +395,7 @@ test("por kilo: se crea vendiéndose por kilo, la producción y el stock van en 
     await page.getByLabel("Buscar un producto").fill(name);
     await page.getByRole("option", { name: `Crear «${name}»` }).click();
     await page.getByRole("group", { name: "Se vende por" }).getByRole("button", { name: "Kilo" }).click();
-    await page.getByLabel("Precio del kilo").fill("8.000");
+    await page.getByLabel("Costo del kilo").fill("8.000");
     await page.getByLabel("Cuántos kilos hiciste").fill("2,5");
     await page.getByRole("button", { name: "Crear y sumar 2,5 kg" }).click();
     await expect(page.getByTestId("product-row").filter({ hasText: name })).toContainText("Hay 2,5 kg");
@@ -368,7 +435,7 @@ test("código de barras: se asigna al escanear, el ingreso suma y la venta lo ag
   const name = `E2E Gaseosa ${stamp}`;
   await page.goto("/productos");
   const a = api(request, await tokenOf(page));
-  const product = await a.post("/products", { name, kind: "reventa", sale_price: 2500 });
+  const product = await a.post("/products", { name, kind: "reventa", cost: 2500 });
   const scannerInput = () => page.getByRole("textbox", { name: "Código", exact: true });
   // El del escáner: Productos tiene además la lupa del buscador, también "Buscar".
   const scanSearch = () => page.locator("button[type=submit]", { hasText: "Buscar" });

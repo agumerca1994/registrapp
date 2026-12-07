@@ -54,9 +54,9 @@ async def _business(db):
     db.add(Tenant(id=1, name="Rotisería", kind="business"))
     await db.flush()
     empanada = await products.create_product(
-        db, 1, name="Empanada de carne", sale_price=D(1500), track_stock=True,
+        db, 1, name="Empanada de carne", cost=D(1500), track_stock=True,
     )
-    coca = await products.create_product(db, 1, name="Coca-Cola", kind="reventa", sale_price=D(2500))
+    coca = await products.create_product(db, 1, name="Coca-Cola", kind="reventa", cost=D(2500))
     await db.commit()
     return empanada, coca
 
@@ -107,7 +107,7 @@ async def test_record_sale_preview_saves_nothing_and_real_run_saves(wired):
 async def test_sale_lines_by_name_list_price_and_free_text(wired):
     db = wired
     await _business(db)
-    await products.create_product(db, 1, name="Empanada de pollo", sale_price=D(1500))
+    await products.create_product(db, 1, name="Empanada de pollo", cost=D(1500))
     await db.commit()
     with pytest.raises(ToolError, match="puede ser"):
         await biz.record_sale(sale_date=DAY, lines=[{"product": "empanada", "qty": 2}], amount=3000)
@@ -199,13 +199,13 @@ async def test_stock_movements_counts_and_get_stock(wired):
 async def test_save_product_creates_edits_and_archives(wired):
     db = wired
     await _business(db)
-    preview = await biz.save_product(name="Flan", sale_price=2000)
+    preview = await biz.save_product(name="Flan", cost=2000)
     assert (preview["product"]["id"], preview["product"]["kind"]) == (None, "elaborado")
     assert not await products.resolve_product(db, 1, "flan")
 
-    await biz.save_product(name="Flan", sale_price=2000, dry_run=False)
+    await biz.save_product(name="Flan", cost=2000, dry_run=False)
     flan = (await products.resolve_product(db, 1, "flan"))[0]
-    edited = await biz.save_product(product_id=flan.id, sale_price=2500, min_stock=5, dry_run=False)
+    edited = await biz.save_product(product_id=flan.id, cost=2500, min_stock=5, dry_run=False)
     assert (edited["before"]["sale_price"], edited["product"]["sale_price"]) == (2000.0, 2500.0)
 
     await biz.save_product(product_id=flan.id, is_active=False, dry_run=False)

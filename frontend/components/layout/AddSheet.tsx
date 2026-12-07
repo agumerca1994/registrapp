@@ -36,7 +36,8 @@ const HERE: Record<string, { label: string; hint: string }> = {
 // pantalla tiene más de una (Productos: el producto o lo que entró).
 const BUSINESS_HERE: Record<string, { label: string; hint: string; which?: string }> = {
   "/proveedores": { label: "Nuevo proveedor o empleado", hint: "A quien le pagás" },
-  "/productos": { label: "Nuevo producto", hint: "Con foto, precio y código, sin sumar stock", which: "producto" },
+  "/productos": { label: "Nuevo producto", hint: "Con foto, costo y código, sin sumar stock", which: "producto" },
+  "/precios": { label: "Nueva lista de precios", hint: "Otro margen sobre el costo, como mayorista" },
   "/tarjetas": HERE["/tarjetas"],
   "/calendario": HERE["/calendario"],
 };

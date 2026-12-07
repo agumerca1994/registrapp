@@ -38,6 +38,7 @@ from app.models.income import IncomeEntry, IncomeSource, IncomeType
 from app.models.tenant import Tenant
 from app.schemas.business import DayBrief, DaySummary, MethodLine, SaleLineIn, SaleOut, SalePaymentIn
 from app.services.business import payment_methods as methods_service
+from app.services.business import price_lists
 from app.services.business import stock as stock_service
 from app.services.business.products import assert_owns_product
 from app.services.income import SALES_SYSTEM_KEY
@@ -153,6 +154,7 @@ async def create_ticket(
     notes: str | None = None,
     client_ref: str | None = None,
     source: str = "app",
+    price_list_id: int | None = None,
 ) -> tuple[Sale, bool]:
     """Devuelve `(venta, creada)`. Con un `client_ref` ya visto devuelve esa
     misma venta sin crear otra: el reintento de un celular con mala señal."""
@@ -165,11 +167,12 @@ async def create_ticket(
             return existing, False
     payment_rows, total = await _payments(db, tenant_id, payments, what="cómo se cobró")
     line_rows = await _lines(db, tenant_id, lines)
+    price_list = await price_lists.resolve_list(db, tenant_id, price_list_id)
     now = _now()
     sale = Sale(
         tenant_id=tenant_id, user_id=user_id, sale_date=sale_date, kind=SALE_KIND_TICKET,
         total=total, source=source, client_ref=client_ref, notes=(notes or "").strip()[:500] or None,
-        created_at=now, updated_at=now, lines=line_rows, payments=payment_rows,
+        price_list_id=price_list.id if price_list else None, created_at=now, updated_at=now, lines=line_rows, payments=payment_rows,
     )
     db.add(sale)
     await db.flush()
@@ -187,6 +190,7 @@ async def update_ticket(
     lines: list[SaleLineIn],
     payments: list[SalePaymentIn],
     notes: str | None = None,
+    price_list_id: int | None = None,
 ) -> Sale:
     """Reemplaza la venta entera (líneas y pagos). Si cambia de día, se
     reconstruyen los dos."""
@@ -204,6 +208,9 @@ async def update_ticket(
     sale.sale_date = sale_date
     sale.total = total
     sale.notes = (notes or "").strip()[:500] or None
+    # Sin decir, queda la que tenía: editar una venta vieja no la pasa a la lista de hoy.
+    if price_list_id is not None and price_list_id != sale.price_list_id:
+        sale.price_list_id = (await price_lists.resolve_list(db, sale.tenant_id, price_list_id)).id
     sale.updated_at = _now()
     await db.flush()
     await stock_service.sync_ticket_movements(db, sale, user_id)

@@ -45,7 +45,7 @@ class ProductCreate(BaseModel):
     name: str
     kind: ProductKind = "elaborado"
     unit: ProductUnit = "unidad"
-    sale_price: Decimal | None = None
+    cost: Decimal | None = None
     # Sin decir: los de reventa llevan stock y los elaborados no.
     track_stock: bool | None = None
     min_stock: Decimal | None = None
@@ -56,7 +56,7 @@ class ProductUpdate(BaseModel):
     name: str | None = None
     kind: ProductKind | None = None
     unit: ProductUnit | None = None
-    sale_price: Decimal | None = None
+    cost: Decimal | None = None
     track_stock: bool | None = None
     min_stock: Decimal | None = None
     # Un `null` explícito lo saca.
@@ -71,6 +71,9 @@ class ProductOut(BaseModel):
     name: str
     kind: str
     unit: str
+    cost: Decimal | None = None
+    # El de la lista predeterminada (lo calcula `price_lists.attach_prices`):
+    # lo que propone una venta. Para escribir, va `cost`.
     sale_price: Decimal | None = None
     track_stock: bool = False
     min_stock: Decimal | None = None
@@ -108,6 +111,8 @@ class SaleIn(BaseModel):
     # El id que el celular le pone a cada alta: un doble toque o un reintento
     # con mala señal devuelve la misma venta en vez de cobrar dos veces.
     client_ref: str | None = Field(default=None, max_length=36)
+    # La lista con que se vendió; sin decir, la predeterminada.
+    price_list_id: int | None = None
 
 
 class CloseIn(BaseModel):
@@ -145,6 +150,7 @@ class SaleOut(BaseModel):
     total: Decimal
     source: str
     notes: str | None = None
+    price_list_id: int | None = None
     created_at: datetime
     updated_at: datetime
     lines: list[SaleLineOut] = []
@@ -254,3 +260,45 @@ class PaymentMethodOut(BaseModel):
     is_active: bool
     # Uno de los 6 de siempre: no se renombra.
     is_default: bool = False
+
+
+# ── Listas de precios ────────────────────────────────────────────────────────
+
+class PriceListIn(BaseModel):
+    name: str
+    markup_pct: Decimal = Decimal(0)
+    rounding: int = 0
+    is_default: bool = False
+
+
+class PriceListUpdate(BaseModel):
+    name: str | None = None
+    markup_pct: Decimal | None = None
+    rounding: int | None = None
+    is_default: bool | None = None
+    is_active: bool | None = None
+
+
+class PriceListOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    name: str
+    markup_pct: Decimal
+    rounding: int
+    is_default: bool
+    is_active: bool
+
+
+class PriceListItemIn(BaseModel):
+    """Precio fijo en esta lista, o afuera. Los dos vacíos: vuelve a la regla."""
+    price: Decimal | None = None
+    excluded: bool = False
+
+
+class ProductPriceOut(BaseModel):
+    """Un producto en una lista: el precio que queda y de dónde sale."""
+    product_id: int
+    price: Decimal | None = None
+    # "regla" (costo + margen), "fijo" o "afuera".
+    source: str

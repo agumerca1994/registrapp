@@ -79,8 +79,9 @@ class Product(Base):
     name_key: Mapped[str] = mapped_column(String(120))
     kind: Mapped[str] = mapped_column(String(10), default=PRODUCT_KIND_MADE)
     unit: Mapped[str] = mapped_column(String(10), default="unidad")
-    # Precio de lista: lo que propone una venta. El cobrado puede ser otro.
-    sale_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Lo que le cuesta al negocio. El precio de venta sale de cada lista de
+    # precios (`price_lists`): el costo más su margen, o un precio fijo.
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     track_stock: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     min_stock: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     # El código del envase (EAN/UPC) o uno propio: lo que lee el escáner para
@@ -94,6 +95,47 @@ class Product(Base):
     photo_rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    # No es columna: el precio en la lista predeterminada, que pone
+    # `price_lists.attach_prices` antes de responder. Sin llamarla, None.
+    sale_price = None  # sin anotación: una anotada sin Mapped[] rompe el mapeo
+
+
+class PriceList(Base):
+    """Una lista de precios: el costo de cada producto más un margen,
+    redondeado hacia arriba. Un producto puede tener en una lista un precio fijo
+    o quedar afuera (`PriceListItem`). Una sola es la predeterminada del negocio."""
+    __tablename__ = "price_lists"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name_key", name="uq_price_lists_tenant_name"),
+        Index(
+            "uq_price_lists_tenant_default", "tenant_id", unique=True,
+            postgresql_where=text("is_default"), sqlite_where=text("is_default"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    name_key: Mapped[str] = mapped_column(String(120))
+    # Sobre el costo: 60 = costo × 1,6.
+    markup_pct: Mapped[Decimal] = mapped_column(Numeric(7, 2), default=Decimal(0), server_default="0")
+    # Hacia arriba, al múltiplo de esto (10, 50, 100). 0 = al centavo.
+    rounding: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class PriceListItem(Base):
+    """La excepción de un producto en una lista: un precio fijo, o afuera."""
+    __tablename__ = "price_list_items"
+
+    price_list_id: Mapped[int] = mapped_column(ForeignKey("price_lists.id", ondelete="CASCADE"), primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class ProductPhoto(Base):
@@ -178,6 +220,9 @@ class Sale(Base):
     source: Mapped[str] = mapped_column(String(20), default="app")
     client_ref: Mapped[str | None] = mapped_column(String(36), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Con qué lista se vendió (la predeterminada si no se eligió otra). Lo
+    # cobrado está en las líneas: cambiar la lista después no lo mueve.
+    price_list_id: Mapped[int | None] = mapped_column(ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 

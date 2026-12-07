@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.11.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: listas de precios. Cada producto lleva su costo, y cada lista es el costo más un margen, redondeado como quieras. Se arman en Precios, desde Más.",
+      "Negocio: en una lista podés fijarle otro precio a un producto o sacarlo de esa lista. La predeterminada es la que usa una venta si no elegís otra.",
+      "Negocio: al cargar una venta podés elegir con qué lista cobrar. El precio que tenían tus productos pasó a ser su costo.",
+    ],
+  },
+  {
     version: "1.10.0",
     date: "2026-12-07",
     notes: [

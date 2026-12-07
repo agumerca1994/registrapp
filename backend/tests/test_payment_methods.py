@@ -86,9 +86,9 @@ async def test_methods_are_per_business(db):
 
 
 async def test_ranking_orders_by_how_many_sales_took_it(db):
-    empanada = await products.create_product(db, 1, name="Empanada", sale_price=Decimal("1000"))
-    tarta = await products.create_product(db, 1, name="Tarta", sale_price=Decimal("1000"))
-    await products.create_product(db, 1, name="Pizza", sale_price=Decimal("1000"))
+    empanada = await products.create_product(db, 1, name="Empanada", cost=Decimal("1000"))
+    tarta = await products.create_product(db, 1, name="Tarta", cost=Decimal("1000"))
+    await products.create_product(db, 1, name="Pizza", cost=Decimal("1000"))
     # La tarta suma más unidades, pero la empanada sale en más ventas.
     await ticket(db, "efectivo", lines=[SaleLineIn(product_id=tarta.id, qty=Decimal("10"), unit_price=Decimal("100"))])
     for _ in range(2):

@@ -64,14 +64,14 @@ async def _used_colors(db: AsyncSession, tenant_id: int) -> set[str]:
     return set(rows.all())
 
 
-def _check(kind: str | None = None, unit: str | None = None, price: Decimal | None = None,
+def _check(kind: str | None = None, unit: str | None = None, cost: Decimal | None = None,
            min_stock: Decimal | None = None) -> None:
     if kind is not None and kind not in PRODUCT_KINDS:
         raise HTTPException(status_code=422, detail=f"El tipo tiene que ser uno de: {', '.join(PRODUCT_KINDS)}")
     if unit is not None and unit not in PRODUCT_UNITS:
         raise HTTPException(status_code=422, detail=f"La unidad tiene que ser una de: {', '.join(PRODUCT_UNITS)}")
-    if price is not None and price < 0:
-        raise HTTPException(status_code=422, detail="El precio no puede ser negativo")
+    if cost is not None and cost < 0:
+        raise HTTPException(status_code=422, detail="El costo no puede ser negativo")
     if min_stock is not None and min_stock < 0:
         raise HTTPException(status_code=422, detail="El stock mínimo no puede ser negativo")
 
@@ -135,20 +135,20 @@ async def create_product(
     name: str,
     kind: str = "elaborado",
     unit: str = "unidad",
-    sale_price: Decimal | None = None,
+    cost: Decimal | None = None,
     track_stock: bool | None = None,
     min_stock: Decimal | None = None,
     barcode: str | None = None,
 ) -> Product:
     name, key = name_and_key(name)
-    _check(kind, unit, sale_price, min_stock)
+    _check(kind, unit, cost, min_stock)
     await _assert_name_free(db, tenant_id, key)
     barcode = normalize_barcode(barcode)
     if barcode:
         await _assert_barcode_free(db, tenant_id, barcode)
     product = Product(
         tenant_id=tenant_id, name=name, name_key=key, kind=kind, unit=unit,
-        sale_price=sale_price, min_stock=min_stock, barcode=barcode,
+        cost=cost, min_stock=min_stock, barcode=barcode,
         color=pick_color(await _used_colors(db, tenant_id)),
         # Lo de reventa entra con la compra y sale con la venta: lleva stock.
         # Lo elaborado depende de si el negocio quiere contar su producción.
@@ -160,19 +160,19 @@ async def create_product(
 
 
 async def update_product(db: AsyncSession, product: Product, tenant_id: int, updates: dict) -> Product:
-    """Aplica sólo las claves presentes (un `None` explícito en el precio, el
+    """Aplica sólo las claves presentes (un `None` explícito en el costo, el
     stock mínimo o el código los borra)."""
     if "name" in updates:
         name, key = name_and_key(updates["name"])
         await _assert_name_free(db, tenant_id, key, exclude_id=product.id)
         product.name, product.name_key = name, key
-    _check(updates.get("kind"), updates.get("unit"), updates.get("sale_price"), updates.get("min_stock"))
+    _check(updates.get("kind"), updates.get("unit"), updates.get("cost"), updates.get("min_stock"))
     if "barcode" in updates:
         code = normalize_barcode(updates["barcode"])
         if code:
             await _assert_barcode_free(db, tenant_id, code, exclude_id=product.id)
         product.barcode = code
-    for field in ("kind", "unit", "sale_price", "track_stock", "min_stock", "is_active"):
+    for field in ("kind", "unit", "cost", "track_stock", "min_stock", "is_active"):
         if field in updates and not (field in ("kind", "unit", "track_stock", "is_active") and updates[field] is None):
             setattr(product, field, updates[field])
     await db.flush()

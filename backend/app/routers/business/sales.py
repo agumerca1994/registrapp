@@ -35,6 +35,7 @@ async def create_sale(
     sale, _created = await sales_service.create_ticket(
         db, tenant_id=actor.user.tenant_id, user_id=actor.user.id, sale_date=body.sale_date,
         lines=body.lines, payments=body.payments, notes=body.notes, client_ref=body.client_ref,
+        price_list_id=body.price_list_id,
     )
     await db.commit()
     return sale
@@ -52,7 +53,7 @@ async def update_sale(
     assert_staff_day(actor, body.sale_date)
     await sales_service.update_ticket(
         db, sale, user_id=actor.user.id, sale_date=body.sale_date,
-        lines=body.lines, payments=body.payments, notes=body.notes,
+        lines=body.lines, payments=body.payments, notes=body.notes, price_list_id=body.price_list_id,
     )
     await db.commit()
     return sale

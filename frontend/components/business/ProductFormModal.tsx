@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
 import { cleanCode, generateEan13 } from "@/lib/barcode";
-import { getErrorMessage, parseAmount } from "@/lib/utils";
+import { formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import ProductTour from "@/components/ProductTour";
 import { PRODUCT_FORM_STEPS } from "@/components/business/tours";
 import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
@@ -12,6 +12,7 @@ import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActi
 import { BarcodeScanner } from "@/components/business/BarcodeScanner";
 import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
 import { usePhotoUrl } from "@/lib/product-photo";
+import { listPrice, usePriceLists } from "@/lib/price-lists";
 import type { Product } from "@/lib/sales";
 
 type Kind = Product["kind"];
@@ -22,6 +23,9 @@ export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "P
 
 /**
  * Alta y edición de un producto.
+ *
+ * Se carga el costo; el precio de venta sale de las listas de precios (costo
+ * más el margen de cada una), y abajo del costo se ve cuánto queda en cada lista.
  *
  * "Elaborado" es lo que el negocio produce (porciones): su materia prima es
  * gasto directo, porque no se puede saber cuánta termina en cada porción.
@@ -48,9 +52,10 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
   const [scanning, setScanning] = useState(false);
   const [unit, setUnit] = useState<Unit>(product?.unit ?? "unidad");
   const [price, setPrice] = useState(
-    product?.sale_price !== null && product?.sale_price !== undefined && product?.sale_price !== ""
-      ? Number(product.sale_price).toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "",
+    product?.cost !== null && product?.cost !== undefined && product?.cost !== ""
+      ? Number(product.cost).toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "",
   );
+  const costLabel = unit === "kg" ? "Costo del kilo" : unit === "porcion" ? "Costo de la porción" : "Costo";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const current = usePhotoUrl(product);
@@ -64,7 +69,7 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
     setError("");
     const body = patch ?? {
       name: name.trim(), kind, unit,
-      sale_price: price.trim() ? parseAmount(price) : null,
+      cost: price.trim() ? parseAmount(price) : null,
       barcode: cleanCode(barcode) || null,
     };
     let data: Product;
@@ -98,8 +103,9 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
         <form onSubmit={e => { e.preventDefault(); save(); }} className={FORM_SHEET_FORM}>
           <div className={FORM_SHEET_BODY}>
             <div data-tour="product-price">
-              <AmountField label="Precio" hint="(opcional)" currency="ARS" placeholder="1.500"
-                value={price} onChange={e => setPrice(e.target.value)} />
+              <AmountField label={costLabel} hint="(opcional)" currency="ARS" placeholder="1.000"
+                value={price} onChange={e => setPrice(e.target.value)}
+                footer={<ListPreview cost={price.trim() ? parseAmount(price) : null} />} />
             </div>
             {/* La foto al lado del nombre: así se reconoce un producto. */}
             <div className="flex items-end gap-3">
@@ -165,5 +171,26 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
           onCode={code => { setBarcode(code); setScanning(false); }} />
       )}
     </>
+  );
+}
+
+
+/** Cuánto queda el producto en cada lista con este costo. Los precios fijos de
+ *  un producto se ven y se cambian en Precios. */
+function ListPreview({ cost }: { cost: number | null }) {
+  const { lists } = usePriceLists();
+  if (cost === null || !(cost > 0) || lists.length === 0) return undefined;
+  return (
+    <p className="mt-1 text-sm text-[#4A4658]" data-testid="list-preview">
+      {lists.map((l, i) => {
+        const v = listPrice(cost, l.markup_pct, l.rounding);
+        return (
+          <span key={l.id}>
+            {i > 0 && " · "}
+            {l.name} <span className="tabular-nums font-medium text-foreground">{v === null ? "—" : formatARS(v).replace(/,00$/, "")}</span>
+          </span>
+        );
+      })}
+    </p>
   );
 }
