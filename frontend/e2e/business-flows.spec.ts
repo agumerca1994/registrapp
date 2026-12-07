@@ -199,7 +199,7 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
     // 3. Un conteo deja lo que hay de verdad.
     await page.reload();
     await row().click();
-    await page.getByRole("dialog", { name: `E2E Milanesa ${stamp}` }).getByRole("button", { name: "Contar" }).click();
+    await page.getByRole("dialog", { name: `E2E Milanesa ${stamp}` }).getByRole("button", { name: "Ajustar" }).click();
     await page.getByLabel("Cuántas quedan").fill("25");
     await page.getByRole("button", { name: "Guardar" }).click();
     // Al guardar vuelve la ficha, con el stock nuevo.

@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.9.3",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: en la ficha de un producto quedan dos botones: Produje (o Ingreso, si es de reventa) y Ajustar. Ajustar junta contar lo que hay y cargar merma.",
+    ],
+  },
+  {
     version: "1.9.2",
     date: "2026-12-07",
     notes: [

@@ -19,7 +19,7 @@ import { productsIntroSteps } from "@/components/business/tours";
 import { EmptyState, LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { ProductFormModal, PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
 import { StockInForm } from "@/components/business/StockInForm";
-import { StockMovementModal, type StockAction } from "@/components/business/StockMovementModal";
+import { StockMovementModal } from "@/components/business/StockMovementModal";
 import { StockHistoryModal } from "@/components/business/StockHistoryModal";
 import { ProductSheet, type ProductAction } from "@/components/business/ProductSheet";
 import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
@@ -57,7 +57,7 @@ export default function ProductosPage() {
   const [detail, setDetail] = useState<number | null>(null);
   const [editing, setEditing] = useState<Product | null>(null);
   const [stockIn, setStockIn] = useState<StockIn | null>(null);
-  const [moving, setMoving] = useState<{ action: StockAction; product: Product } | null>(null);
+  const [moving, setMoving] = useState<Product | null>(null);
   // `feedback`: lo último que se cargó, para verlo al volver a la cámara.
   const [scan, setScan] = useState<{ feedback?: ScanResult; skipCode?: string } | null>(null);
   const [unknownCode, setUnknownCode] = useState<string | null>(null);
@@ -108,7 +108,7 @@ export default function ProductosPage() {
 
   const onAction = (p: Product, action: ProductAction) => {
     if (action === "entro") setStockIn({ productId: p.id });
-    else if (action === "conteo" || action === "merma") setMoving({ action, product: p });
+    else if (action === "ajustar") setMoving(p);
     else if (action === "historial") setHistory(p);
     else setEditing(p);
   };
@@ -257,9 +257,9 @@ export default function ProductosPage() {
           }} />
       )}
       {moving && (
-        <StockMovementModal action={moving.action} product={moving.product} onClose={() => setMoving(null)}
-          onSaved={async () => {
-            reaccionar("guardado", moving.action === "merma" ? "Merma cargada" : "Conteo guardado");
+        <StockMovementModal product={moving} onClose={() => setMoving(null)}
+          onSaved={async action => {
+            reaccionar("guardado", action === "merma" ? "Merma cargada" : "Conteo guardado");
             setMoving(null);
             await load();
           }} />
