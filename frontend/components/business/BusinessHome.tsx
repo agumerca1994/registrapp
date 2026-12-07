@@ -15,7 +15,8 @@ import { Card } from "@/components/ui/card";
 import { Fab } from "@/components/ui/fab";
 import { SegmentedToggle } from "@/components/ui/form";
 import { SummaryCard, SummaryHeader, SummaryGrid, SummaryCell, SummaryFigure, ChainRow, SummaryTotal } from "@/components/ui/summary-card";
-import { PAYMENT_METHOD_LABELS, businessToday, type DaySummary, type PaymentMethod, type Product } from "@/lib/sales";
+import { usePaymentMethods } from "@/lib/payment-methods";
+import { businessToday, type DaySummary, type PaymentMethod, type Product } from "@/lib/sales";
 import { MonthPill } from "@/components/dashboard/MonthPill";
 import type { BreakdownRow } from "@/components/dashboard/BreakdownBarsCard";
 import { BreakdownStrip } from "@/components/movimientos/BreakdownStrip";
@@ -53,18 +54,21 @@ interface BusinessSummary {
 // El color dice qué es cada uno, no quién: proveedores y empleados se leen de
 // un vistazo como dos grupos en la misma lista.
 const PAYEE_COLORS = { proveedor: "#3b82f6", empleado: "#8b5cf6", otro: "#94a3b8" } as const;
-const METHOD_COLORS: Record<PaymentMethod, string> = {
+const METHOD_COLORS: Record<string, string> = {
   efectivo: "#10b981", mercadopago: "#0ea5e9", debito: "#6366f1",
   credito: "#8b5cf6", transferencia: "#f59e0b", otro: "#94a3b8",
 };
+
+// Un medio propio del negocio no tiene color fijo: toma uno de éstos.
+const CUSTOM_COLORS = ["#ec4899", "#14b8a6", "#f97316", "#84cc16", "#06b6d4"];
 
 // El signo va pegado al monto, nunca al rótulo (regla de summary-card).
 const signedARS = (n: number) => (n < 0 ? `−${formatARS(-n)}` : formatARS(n));
 
 /** "Efectivo $ 38.000 y Mercado Pago $ 22.800": lo que más entró, sin que la línea crezca con los medios. */
-function methodsLine(day: DaySummary): string {
+function methodsLine(day: DaySummary, labelOf: (key: string) => string): string {
   const rows = day.by_method
-    .map(m => ({ label: PAYMENT_METHOD_LABELS[m.method], amount: Number(m.counted ?? m.ticketed) }))
+    .map(m => ({ label: labelOf(m.method), amount: Number(m.counted ?? m.ticketed) }))
     .filter(m => m.amount > 0)
     .sort((a, b) => b.amount - a.amount);
   const shown = rows.slice(0, 2).map(m => `${m.label} ${formatARSRound(m.amount)}`);
@@ -171,11 +175,12 @@ type BreakdownKey = "metodos" | "productos" | "categorias" | "pagos";
 /** Los cuatro desgloses del mes en un solo lugar de altura fija: cuatro tarjetas de barras mandaban todo lo demás fuera de la pantalla. */
 function MonthBreakdowns({ data, monthLabel }: { data: BusinessSummary; monthLabel: string }) {
   const router = useRouter();
+  const { labelOf } = usePaymentMethods();
   const tabs = ([
     {
       key: "metodos", tab: "Cobros", title: `Ventas por medio de pago · ${monthLabel}`, go: () => "/ventas",
-      rows: data.sales_by_method.map(m => ({
-        key: m.method, label: PAYMENT_METHOD_LABELS[m.method], color: METHOD_COLORS[m.method],
+      rows: data.sales_by_method.map((m, i) => ({
+        key: m.method, label: labelOf(m.method), color: METHOD_COLORS[m.method] ?? CUSTOM_COLORS[i % CUSTOM_COLORS.length],
         total: m.total, total_usd: 0, ars_equivalent: Number(m.total),
       })),
     },
@@ -232,6 +237,7 @@ function MonthBreakdowns({ data, monthLabel }: { data: BusinessSummary; monthLab
 export default function BusinessHome() {
   const router = useRouter();
   useAmountsHidden();  // repinta la pantalla al ocultar/mostrar montos
+  const { labelOf } = usePaymentMethods();
   const { appUser } = useAuth();
   const now = new Date();
   const today = businessToday();
@@ -317,7 +323,7 @@ export default function BusinessHome() {
               <>
                 <p className="text-[16.5px] font-medium">{day.close ? "Contaste hoy" : "Vendiste hoy"}</p>
                 <BlockFigure amount={Number(day.total)} className="mt-0.5 text-[clamp(2.75rem,14.5vw,3.625rem)]" />
-                <p className="mt-1 text-[15px] leading-snug">{methodsLine(day)}</p>
+                <p className="mt-1 text-[15px] leading-snug">{methodsLine(day, labelOf)}</p>
               </>
             ) : (
               <>

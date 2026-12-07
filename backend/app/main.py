@@ -17,7 +17,8 @@ from app.routers import (
 )
 from app.routers.internal_logs import router as internal_logs_router
 from app.routers.business import (
-    payees as business_payees, products as business_products, sales as business_sales,
+    payees as business_payees, payment_methods as business_payment_methods,
+    products as business_products, sales as business_sales,
     stock as business_stock, summary as business_summary,
 )
 from app.core.access import deny_employee, employee_allowed
@@ -270,6 +271,7 @@ if settings.RECONCILE_ENABLED:
 # Negocio: cada ruta trae su política en la dependencia que le da el usuario
 # (get_owner_user / get_staff_user), así que no llevan guardia acá.
 app.include_router(business_payees.router)
+app.include_router(business_payment_methods.router)
 app.include_router(business_products.router)
 app.include_router(business_sales.router)
 app.include_router(business_stock.router)

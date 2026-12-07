@@ -25,10 +25,10 @@ from app.mcp_server.instance import READ_ONLY, mcp
 from app.mcp_server.params import parse_date, parse_range
 from app.mcp_server.serialize import f, f0, guard
 from app.mcp_server.write_common import DESTRUCTIVE, WRITE, audit, finish, http_to_tool, limit_writes
-from app.models.business import PAYMENT_METHODS, SALE_KIND_TICKET, Product, Sale
+from app.models.business import SALE_KIND_TICKET, Product, Sale
 from app.models.tenant import TENANT_KIND_BUSINESS, Tenant
 from app.schemas.business import DaySummary, SaleLineIn, SalePaymentIn
-from app.services.business import analytics as biz_analytics, products as products_svc, sales, stock
+from app.services.business import analytics as biz_analytics, payment_methods as methods_svc, products as products_svc, sales, stock
 from app.services.business.capture import fmt_qty
 from app.services.clock import business_today
 
@@ -79,21 +79,29 @@ async def product_arg(db: AsyncSession, tenant_id: int, name: str | None, produc
     )
 
 
-def _payments(payments: list[dict] | None, amount: float | None, method: str | None) -> list[SalePaymentIn] | None:
+async def _method_key(db: AsyncSession, tenant_id: int, term: str) -> str:
+    """Un medio por su clave o por su nombre ("efectivo", "Cuenta DNI")."""
+    key = await methods_svc.resolve(db, tenant_id, str(term))
+    if key is None:
+        names = await methods_svc.labels(db, tenant_id)
+        raise ToolError(f"method debe ser uno de: {', '.join(names.values())} (o su clave: {', '.join(names)})")
+    return key
+
+
+async def _payments(
+    db: AsyncSession, tenant_id: int, payments: list[dict] | None, amount: float | None, method: str | None,
+) -> list[SalePaymentIn] | None:
     if payments:
         out = []
         for p in payments:
             if not isinstance(p, dict) or "method" not in p or "amount" not in p:
                 raise ToolError('Cada pago va como {"method": "efectivo", "amount": 6500}')
-            if p["method"] not in PAYMENT_METHODS:
-                raise ToolError(f"method debe ser uno de: {', '.join(PAYMENT_METHODS)}")
-            out.append(SalePaymentIn(method=p["method"], amount=_dec(p["amount"], "amount")))
+            key = await _method_key(db, tenant_id, p["method"])
+            out.append(SalePaymentIn(method=key, amount=_dec(p["amount"], "amount")))
         return out
     if amount is not None:
-        method = method or "efectivo"
-        if method not in PAYMENT_METHODS:
-            raise ToolError(f"method debe ser uno de: {', '.join(PAYMENT_METHODS)}")
-        return [SalePaymentIn(method=method, amount=_dec(amount, "amount"))]
+        key = await _method_key(db, tenant_id, method or "efectivo")
+        return [SalePaymentIn(method=key, amount=_dec(amount, "amount"))]
     return None
 
 
@@ -323,7 +331,9 @@ async def record_sale(
             no es un producto queda como texto libre.
         amount: Lo cobrado, con `method`. Sin amount ni payments, el total sale
             de los precios de lista (si todas las líneas tienen).
-        method: efectivo (default), debito, credito, mercadopago, transferencia u otro.
+        method: El medio, por nombre o clave: efectivo (default), debito, credito,
+            mercadopago, transferencia, otro, o uno propio del negocio
+            (`payment_methods` de get_taxonomy).
         payments: En vez de amount + method, un pago dividido:
             [{"method": "efectivo", "amount": 4500}, {"method": "mercadopago", "amount": 2000}].
         notes: Nota libre.
@@ -338,7 +348,7 @@ async def record_sale(
         try:
             warnings: list[str] = []
             sale_lines = await _sale_lines(db, tid, lines, warnings)
-            pays = _payments(payments, amount, method)
+            pays = await _payments(db, tid, payments, amount, method)
             if pays is None:
                 if not sale_lines or any(ln.unit_price is None for ln in sale_lines):
                     raise ToolError("Falta lo cobrado: amount (+ method) o payments.")
@@ -418,7 +428,7 @@ async def record_daily_close(
         limit_writes(caller)
         tid = caller.tenant_id
         try:
-            pays = _payments(counted, None, None)
+            pays = await _payments(db, tid, counted, None, None)
             if not pays:
                 raise ToolError('counted es obligatorio: [{"method": "efectivo", "amount": …}]')
             previous = await sales.get_close(db, tid, day)

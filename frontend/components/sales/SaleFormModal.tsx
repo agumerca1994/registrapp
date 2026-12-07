@@ -1,23 +1,23 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, ScanBarcode, Trash2 } from "lucide-react";
 import api from "@/lib/api";
 import { useScannerKeys } from "@/lib/barcode";
 import { formatARS, getErrorMessage } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
-import { ChoiceChips } from "@/components/ui/choice-chips";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { usePaymentMethods } from "@/lib/payment-methods";
+import { ChargeSheet } from "@/components/sales/ChargeSheet";
 import ProductTour from "@/components/ProductTour";
 import { saleFormSteps } from "@/components/business/tours";
-import { FIELD, FieldLabel } from "@/components/ui/form";
+import { FIELD } from "@/components/ui/form";
 import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
 import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import {
-  PAYMENT_METHOD_LABELS, PAYMENT_METHODS, buildSaleBody, chargedTotal, linesTotal, newLineKey,
-  newSaleDraft, productByCode, validateSale, type PaymentMethod, type Product, type Sale, type SaleDraft,
+  buildSaleBody, chargedTotal, linesTotal, newLineKey,
+  newSaleDraft, productByCode, validateSale, type Product, type Sale, type SaleDraft,
 } from "@/lib/sales";
-
-const METHOD_OPTIONS = PAYMENT_METHODS.map(m => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }));
 
 function priceText(p: Product): string {
   return p.sale_price === null || p.sale_price === "" ? "" :
@@ -31,6 +31,10 @@ function priceText(p: Product): string {
  * - Sin productos cargados igual se puede vender: "venta rápida" con el total.
  * - El total sigue a las líneas hasta que se toca (un descuento, un redondeo):
  *   lo cobrado es la verdad de la plata.
+ * - Cobrar pregunta cómo se pagó con los medios activos del negocio
+ *   (`ChargeSheet`); con uno solo activo cobra directo con ése.
+ * - Los productos van en una sola fila que se desliza, primero los que más
+ *   se vendieron en los últimos 60 días (`GET /sales/ranking`).
  * - El botón queda deshabilitado mientras guarda y la venta lleva un
  *   `client_ref`: un doble toque o un reintento no la cargan dos veces.
  * - Un error deja el formulario abierto con todo lo cargado.
@@ -56,6 +60,12 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [charging, setCharging] = useState(false);
+  const { methods: allMethods, active: activeMethods, loaded: methodsLoaded } = usePaymentMethods();
+  const [ranking, setRanking] = useState<number[]>([]);
+  useEffect(() => {
+    api.get<number[]>("/sales/ranking").then(r => setRanking(r.data)).catch(() => {});
+  }, []);
   // Lo último que se dibujó: el escáner suma de corrido y tiene que contar
   // sobre lo que ya sumó, no sobre lo que había al abrirlo.
   const draftRef = useRef(draft);
@@ -95,7 +105,13 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
 
   const total = chargedTotal(draft);
   const fromLines = linesTotal(draft);
-  const active = products.filter(p => p.is_active);
+  const active = useMemo(() => products.filter(p => p.is_active), [products]);
+  // Lo que más sale primero; lo que no se vendió en 60 días, por nombre.
+  const suggestions = useMemo(() => {
+    const pos = new Map(ranking.map((id, i) => [id, i]));
+    return [...active].sort((a, b) =>
+      (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity) || a.name.localeCompare(b.name, "es"));
+  }, [active, ranking]);
   // Sin ningún producto con código, escanear no encontraría nada.
   const scannable = active.some(p => p.barcode);
   useScannerKeys(scannable && !scanning, code => {
@@ -104,15 +120,32 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   });
   const stepper = "w-10 h-10 rounded-full bg-ink/[0.07] text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100";
 
-  const submit = async (e: React.FormEvent) => {
+  // Editando, el medio que tenía la venta se ofrece aunque esté apagado.
+  const chargeMethods = allMethods.filter(m =>
+    m.is_active || (editing && (m.key === draft.method || m.key === draft.split?.method)));
+
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    const problem = validateSale(draft);
+    const problem = validateSale({ ...draft, split: null });
     if (problem) { setError(problem); return; }
+    setError(null);
+    if (!editing && methodsLoaded && activeMethods.length === 1) {
+      void save({ ...draft, method: activeMethods[0].key, split: null });
+      return;
+    }
+    setCharging(true);
+  };
+
+  const save = async (d: SaleDraft) => {
+    if (saving) return;
+    const problem = validateSale(d);
+    if (problem) { setError(problem); return; }
+    setDraft(d);
     setSaving(true);
     setError(null);
     try {
-      const body = buildSaleBody(draft);
+      const body = buildSaleBody(d);
       if (editing) await api.patch(`/sales/${sale!.id}`, body);
       else await api.post("/sales", body);
       await onSaved();
@@ -151,12 +184,14 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
 
             {active.length > 0 ? (
               // Alto fijo: un catálogo largo no puede empujar cómo se cobró fuera de la hoja.
-              <div className="flex flex-wrap gap-2 max-h-[156px] overflow-y-auto p-0.5" data-tour="sale-products">
-                {active.map(p => {
+              // Una sola fila que se desliza: un catálogo largo no empuja nada.
+              <div data-tour="sale-products" className="-mx-3.5">
+                <ScrollRow gap="gap-2" className="px-3.5 py-0.5">
+                {suggestions.map(p => {
                   const inSale = draft.lines.some(l => l.product_id === p.id);
                   return (
                     <button key={p.id} type="button" onClick={() => addProduct(p)}
-                      className={`inline-flex items-center gap-1.5 min-h-[44px] rounded-full border px-3.5 py-1.5 text-sm font-medium text-left active:scale-[0.97] transition-transform duration-100 ${inSale ? "bg-accent border-[#CFC9E4]" : "bg-card border-border"}`}>
+                      className={`shrink-0 inline-flex items-center gap-1.5 min-h-[44px] rounded-full border px-3.5 py-1.5 text-sm font-medium whitespace-nowrap active:scale-[0.97] transition-transform duration-100 ${inSale ? "bg-accent border-[#CFC9E4]" : "bg-card border-border"}`}>
                       {p.name}
                       {p.sale_price !== null && p.sale_price !== "" && (
                         <span className="font-normal text-muted-foreground tabular-nums whitespace-nowrap">{formatARS(p.sale_price).replace(/,00$/, "")}</span>
@@ -164,6 +199,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                     </button>
                   );
                 })}
+                </ScrollRow>
               </div>
             ) : (
               <p className="px-1.5 text-sm leading-snug text-[#4A4658]">
@@ -212,41 +248,19 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
               className="inline-flex items-center gap-1.5 min-h-[44px] px-1.5 text-[15px] font-semibold text-[#3B2FB3]">
               <Plus className="w-4 h-4" /> Otra cosa
             </button>
-
-            <div className="space-y-1.5" data-tour="sale-method">
-              <FieldLabel>{draft.split ? "Primer medio de pago" : "Cómo se cobró"}</FieldLabel>
-              <ChoiceChips ariaLabel="Medio de pago" value={draft.method} wrap
-                onChange={m => set({ method: m as PaymentMethod })} options={METHOD_OPTIONS} />
-              {draft.split ? (
-                <div className="rounded-[22px] bg-white/70 border border-white/80 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <FieldLabel>Segundo medio</FieldLabel>
-                    <button type="button" onClick={() => set({ split: null })} className="min-h-[36px] px-1.5 text-sm font-semibold text-muted-foreground">
-                      Quitar
-                    </button>
-                  </div>
-                  <ChoiceChips ariaLabel="Segundo medio de pago" value={draft.split.method} wrap
-                    onChange={m => set({ split: { ...draft.split!, method: m as PaymentMethod } })}
-                    options={METHOD_OPTIONS.filter(o => o.value !== draft.method)} />
-                  <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={FIELD}
-                    aria-label="Monto del segundo medio" placeholder="Cuánto por este medio"
-                    value={draft.split.amount} onChange={e => set({ split: { ...draft.split!, amount: e.target.value } })} />
-                </div>
-              ) : (
-                <button type="button"
-                  onClick={() => set({ split: { method: draft.method === "efectivo" ? "mercadopago" : "efectivo", amount: "" } })}
-                  className="min-h-[44px] px-1.5 text-[15px] font-semibold text-[#3B2FB3]">
-                  Dividir el pago
-                </button>
-              )}
-            </div>
           </div>
 
-          {error && <p role="alert" className="mx-3.5 mb-1 text-sm text-destructive">{error}</p>}
+          {error && !charging && <p role="alert" className="mx-3.5 mb-1 text-sm text-destructive">{error}</p>}
           <FormSheetActions onCancel={onClose} saving={saving} data-tour="sale-save"
             label={total > 0 ? `Cobrar ${formatARS(total).replace(/,00$/, "")}` : "Guardar"} />
         </form>
       </FormSheet>
+      {charging && (
+        <ChargeSheet total={total} methods={chargeMethods} saving={saving} error={error}
+          current={editing ? { method: draft.method, split: draft.split } : undefined}
+          onCharge={patch => void save({ ...draft, ...patch })}
+          onClose={() => { setCharging(false); setError(null); }} />
+      )}
       {/* Hermano de la hoja, no adentro: ver BarcodeScanner. */}
       {scanning && (
         <BarcodeScanner stacked title="Escaneá el producto"

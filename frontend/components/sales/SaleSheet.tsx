@@ -6,7 +6,8 @@ import { formatARS, getErrorMessage } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { EntrySheet, SheetActions, SheetRow } from "@/components/movimientos/EntrySheet";
 import { saleTime } from "@/components/sales/SaleRow";
-import { PAYMENT_METHOD_LABELS, saleSummary, type Product, type Sale } from "@/lib/sales";
+import { usePaymentMethods } from "@/lib/payment-methods";
+import { saleSummary, type Product, type Sale } from "@/lib/sales";
 
 const lineName = (line: Sale["lines"][number], products: Product[]) =>
   line.product_id ? products.find(p => p.id === line.product_id)?.name ?? "Producto" : line.description ?? "";
@@ -21,6 +22,7 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
   onClose: () => void;
 }) {
   useAmountsHidden();
+  const { labelOf } = usePaymentMethods();
   const [error, setError] = useState("");
 
   const remove = async () => {
@@ -49,9 +51,9 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
       }>
       <SheetRow label="Hora">{saleTime(sale)}</SheetRow>
       {sale.payments.length === 1
-        ? <SheetRow label="Se cobró con">{PAYMENT_METHOD_LABELS[only.method]}</SheetRow>
+        ? <SheetRow label="Se cobró con">{labelOf(only.method)}</SheetRow>
         : sale.payments.map(p => (
-            <SheetRow key={p.method} label={PAYMENT_METHOD_LABELS[p.method]}>
+            <SheetRow key={p.method} label={labelOf(p.method)}>
               <span className="tabular-nums">{formatARS(p.amount)}</span>
             </SheetRow>
           ))}

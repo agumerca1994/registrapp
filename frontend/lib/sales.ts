@@ -12,10 +12,13 @@
 import { parseAmount } from "@/lib/utils";
 import { fromCents, toCents } from "@/lib/split";
 
-export type PaymentMethod = "efectivo" | "mercadopago" | "debito" | "credito" | "transferencia" | "otro";
+/** La clave de un medio de cobro: uno de los 6 de siempre o uno propio del
+ *  negocio ("c1a2b3c4"). Los nombres salen de `lib/payment-methods.ts`. */
+export type PaymentMethod = string;
 
-/** En el orden en que se ofrecen: lo más común primero. */
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+/** Los de siempre, en el orden en que se ofrecen: el respaldo mientras no
+ *  llegaron los del negocio. */
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   efectivo: "Efectivo",
   mercadopago: "Mercado Pago",
   debito: "Débito",
@@ -23,7 +26,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   transferencia: "Transferencia",
   otro: "Otro",
 };
-export const PAYMENT_METHODS = Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[];
+export const PAYMENT_METHODS: PaymentMethod[] = Object.keys(PAYMENT_METHOD_LABELS);
 
 export interface Product {
   id: number;

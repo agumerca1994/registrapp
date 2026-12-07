@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,12 +6,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import Actor, assert_staff_day, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import CloseIn, DayBrief, DaySummary, SaleIn, SaleOut
-from app.services import analytics
+from app.services import analytics, clock
 from app.services.business import sales as sales_service
 
 # Cargar y corregir ventas y cerrar el día es de cualquiera del negocio (el
 # mostrador); la lista de días con sus totales, del dueño y los socios.
 router = APIRouter(prefix="/sales", tags=["negocio"])
+
+
+@router.get("/ranking", response_model=list[int])
+async def product_ranking(
+    actor: Actor = Depends(get_staff_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Los ids de los productos que más salieron en los últimos 60 días, del
+    que más al que menos: el orden de las sugerencias en una venta."""
+    since = clock.business_today() - timedelta(days=60)
+    return await sales_service.product_ranking(db, actor.user.tenant_id, since)
 
 
 @router.post("", response_model=SaleOut, status_code=status.HTTP_201_CREATED)

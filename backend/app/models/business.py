@@ -90,9 +90,41 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+# Los medios con que arranca todo negocio, en el orden en que se muestran. La
+# clave es lo que guarda `sale_payments.method`; un medio propio lleva una clave
+# generada ("c" + hex), así renombrarlo no toca las ventas que ya lo usan.
+DEFAULT_PAYMENT_METHODS = (
+    ("efectivo", "Efectivo"), ("mercadopago", "Mercado Pago"), ("debito", "Débito"),
+    ("credito", "Crédito"), ("transferencia", "Transferencia"), ("otro", "Otro"),
+)
+
+
+class PaymentMethod(Base):
+    """Un medio de cobro del negocio. Los 6 de siempre se crean solos la primera
+    vez que se piden; los propios ("Cuenta DNI", "MODO") los agrega el dueño.
+    No se borran: se desactivan, y dejan de ofrecerse en la venta y el cierre,
+    pero las ventas viejas los siguen nombrando."""
+    __tablename__ = "payment_methods"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "key", name="uq_payment_methods_tenant_key"),
+        UniqueConstraint("tenant_id", "label_key", name="uq_payment_methods_tenant_label"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    key: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(String(40))
+    label_key: Mapped[str] = mapped_column(String(40))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 SALE_KIND_TICKET = "ticket"
 SALE_KIND_CLOSE = "cierre"
-PAYMENT_METHODS = ("efectivo", "debito", "credito", "mercadopago", "transferencia", "otro")
+# Las claves de los medios de siempre: lo que entienden el bot y el conector
+# por nombre. Un negocio puede tener además los suyos (`PaymentMethod`).
+PAYMENT_METHODS = tuple(key for key, _ in DEFAULT_PAYMENT_METHODS)
 
 
 class Sale(Base):
@@ -170,10 +202,8 @@ class SalePayment(Base):
     __table_args__ = (
         UniqueConstraint("sale_id", "method", name="uq_sale_payments_method"),
         CheckConstraint("amount > 0", name="ck_sale_payments_amount"),
-        CheckConstraint(
-            "method IN ('efectivo', 'debito', 'credito', 'mercadopago', 'transferencia', 'otro')",
-            name="ck_sale_payments_method",
-        ),
+        # Sin CHECK sobre `method`: puede ser un medio propio del negocio
+        # (`payment_methods.key`). Lo valida services/business/payment_methods.
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
