@@ -178,12 +178,14 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
   const row = () => page.getByTestId("product-row").filter({ hasText: `E2E Milanesa ${stamp}` });
   let saleId: number | undefined;
   try {
-    // 1. Producción desde el menú del producto.
+    // 1. Producción desde la ficha del producto.
     await page.reload();
-    await page.getByRole("button", { name: `Acciones de E2E Milanesa ${stamp}` }).click();
-    await page.getByRole("menuitem", { name: "Producción" }).click();
+    await row().click();
+    await page.getByRole("dialog", { name: `E2E Milanesa ${stamp}` }).getByRole("button", { name: "Produje" }).click();
     await page.getByLabel("Cuántas hiciste").fill("30");
     await page.getByRole("button", { name: "Guardar" }).click();
+    await expect(page.getByTestId("product-stock")).toContainText("30");
+    await page.getByRole("button", { name: "Cerrar" }).click();
     await expect(row()).toContainText("Hay 30");
 
     // 2. Una venta resta (sin frenarse aunque no alcance).
@@ -196,10 +198,13 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
 
     // 3. Un conteo deja lo que hay de verdad.
     await page.reload();
-    await page.getByRole("button", { name: `Acciones de E2E Milanesa ${stamp}` }).click();
-    await page.getByRole("menuitem", { name: "Contar lo que queda" }).click();
+    await row().click();
+    await page.getByRole("dialog", { name: `E2E Milanesa ${stamp}` }).getByRole("button", { name: "Contar" }).click();
     await page.getByLabel("Cuántas quedan").fill("25");
     await page.getByRole("button", { name: "Guardar" }).click();
+    // Al guardar vuelve la ficha, con el stock nuevo.
+    await expect(page.getByTestId("product-stock")).toContainText("25");
+    await page.getByRole("button", { name: "Cerrar" }).click();
     await expect(row()).toContainText("Hay 25");
 
     // 4. Una compra con "entra al stock" suma.
@@ -237,6 +242,33 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
   }
 });
 
+test("entró mercadería: un producto que no existe se crea y suma en el mismo paso", async ({ page, request }) => {
+  const stamp = Date.now();
+  const name = `E2E Alfajor ${stamp}`;
+  await page.goto("/productos");
+  const a = api(request, await tokenOf(page));
+  try {
+    await page.getByRole("button", { name: "Entró mercadería o produje" }).click();
+    await page.getByLabel("Buscar un producto").fill(name);
+    await page.getByRole("option", { name: `Crear «${name}»` }).click();
+    await page.getByRole("group", { name: "Tipo de producto" }).getByRole("button", { name: "Reventa" }).click();
+    await page.getByLabel("Precio de venta").fill("1.200");
+    await page.getByLabel("Cuántas entraron").fill("24");
+    await page.getByRole("button", { name: "Crear y sumar 24" }).click();
+    await expect(page.getByTestId("product-row").filter({ hasText: name })).toContainText("Hay 24");
+    const created = (await a.get("/products")).find((p: { name: string }) => p.name === name);
+    expect(created.kind).toBe("reventa");
+    expect(Number(created.sale_price)).toBe(1200);
+  } finally {
+    const created = (await a.get("/products?include_inactive=true")).find((p: { name: string }) => p.name === name);
+    if (created) {
+      const moves: { id: number }[] = await a.get(`/stock/movements?product_id=${created.id}`);
+      for (const m of moves) await a.del(`/stock/movements/${m.id}`);
+      await a.patch(`/products/${created.id}`, { is_active: false });
+    }
+  }
+});
+
 test("código de barras: se asigna al escanear, el ingreso suma y la venta lo agrega", async ({ page, request }) => {
   // Sin cámara en el navegador de los E2E: el código va por el campo para
   // escribirlo (el mismo camino que una pistola lectora con el foco ahí) y por
@@ -248,19 +280,21 @@ test("código de barras: se asigna al escanear, el ingreso suma y la venta lo ag
   const a = api(request, await tokenOf(page));
   const product = await a.post("/products", { name, kind: "reventa", sale_price: 2500 });
   const scannerInput = () => page.getByRole("textbox", { name: "Código", exact: true });
+  // El del escáner: Productos tiene además la lupa del buscador, también "Buscar".
+  const scanSearch = () => page.locator("button[type=submit]", { hasText: "Buscar" });
   try {
     // 1. Un código desconocido se le pone a un producto que ya existe.
     await page.reload();
     await page.getByRole("button", { name: "Escanear un código" }).click();
     await scannerInput().fill(code);
-    await page.getByRole("button", { name: "Buscar" }).click();
+    await scanSearch().click();
     await expect(page.getByRole("dialog", { name: "Código nuevo" })).toBeVisible();
     await page.getByRole("combobox").click();
     await page.getByRole("option", { name }).click();
     await page.getByRole("button", { name: "Asignar" }).click();
 
     // 2. Abre el ingreso de ese producto; al guardarlo vuelve la cámara.
-    await expect(page.getByRole("dialog", { name: "Ingreso de mercadería" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Entró mercadería" })).toBeVisible();
     await page.getByLabel("Cuántas entraron").fill("12");
     await page.getByRole("button", { name: "Guardar" }).click();
     await expect(page.getByText(`Ingreso cargado: ${name}`)).toBeVisible();
@@ -274,13 +308,13 @@ test("código de barras: se asigna al escanear, el ingreso suma y la venta lo ag
     // Una lectura que encuentra el producto cierra el escáner y lo deja en la venta.
     await page.getByRole("button", { name: "Escanear", exact: true }).click();
     await scannerInput().fill(code);
-    await page.getByRole("button", { name: "Buscar" }).click();
+    await scanSearch().click();
     await expect(scannerInput()).toHaveCount(0);
     await expect(page.getByTestId("sale-line").filter({ hasText: name })).toContainText("1");
     // Uno que no está deja el escáner abierto con el aviso.
     await page.getByRole("button", { name: "Escanear", exact: true }).click();
     await scannerInput().fill("NO-EXISTE");
-    await page.getByRole("button", { name: "Buscar" }).click();
+    await scanSearch().click();
     await expect(page.getByText("El código NO-EXISTE no está en tus productos")).toBeVisible();
     await page.getByRole("button", { name: "Listo" }).click();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

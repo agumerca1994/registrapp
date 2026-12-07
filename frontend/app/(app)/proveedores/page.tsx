@@ -10,6 +10,7 @@ import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { MotionList } from "@/components/ui/motion-list";
 import { Fab } from "@/components/ui/fab";
+import { useNuevo } from "@/lib/nuevo";
 import { ledgerAmount } from "@/components/movimientos/Ledger";
 import ProductTour from "@/components/ProductTour";
 import { PAYEES_INTRO_STEPS } from "@/components/business/tours";
@@ -40,6 +41,8 @@ export default function ProveedoresPage() {
   const [filter, setFilter] = useState<Filter>("todos");
   const [editing, setEditing] = useState<Payee | null>(null);
   const [creating, setCreating] = useState(false);
+  // El + de la barra, en el celular.
+  useNuevo(() => setCreating(true), "nuevo");
   const [showArchived, setShowArchived] = useState(false);
 
   const now = new Date();

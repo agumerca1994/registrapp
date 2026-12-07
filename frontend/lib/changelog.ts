@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.7.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: la barra de abajo tiene el + en el medio, como en el hogar. Con él cargás una venta, lo que entró o produjiste, o un gasto. Egresos pasó a \"Más\".",
+      "Negocio: en \"Entró mercadería o produje\", si el producto no existe lo creás ahí mismo y sumás la cantidad en el mismo paso.",
+      "Negocio: en Productos, tocá un producto para ver cuánto hay y sus últimos movimientos, contar lo que queda, cargar merma o editarlo. Podés buscar y ver sólo lo que tiene poco stock.",
+    ],
+  },
+  {
     version: "1.6.1",
     date: "2026-12-07",
     notes: [

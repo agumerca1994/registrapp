@@ -22,20 +22,28 @@ const step = (target: string, title: string, content: string): Step => ({
   skipBeacon: true,
 });
 
+// El + de la barra en el celular, o el flotante de la pantalla en la compu
+// (y en el celular de un empleado, que no tiene el de la barra): ProductTour
+// toma el que se ve.
+const addStep = (fab: string, title: string, content: string): Step => ({
+  ...step(fab, title, content),
+  target: `[data-tour='nav-add'], [data-tour='${fab}']`,
+});
+
 export const homeIntroSteps = ({ hasStock }: { hasStock: boolean }): Step[] => [
   step("home-today", "Lo de hoy", "Lo que vendiste en el día. Hasta las 5 de la mañana sigue contando como el día anterior."),
   step("home-close", "El cierre", "Al terminar, contá la caja. El día pasa a sumar lo contado, y ves si faltó o sobró algo."),
   ...(hasStock ? [step("home-stock", "Para resolver", "Lo que quedó en negativo o llegó al mínimo. Una venta nunca se frena por falta de stock: te avisamos acá.")] : []),
   step("home-shortcuts", "A un toque", "Lo que más se usa después de vender, sin pasar por el menú."),
   step("home-result", "El resultado del mes", "Ventas menos egresos, por la fecha en que sale la plata. En Ver detalle está la cuenta."),
-  step("home-add", "Nueva venta", "Con el + cargás una venta desde cualquier parte de Inicio."),
+  addStep("home-add", "Agregar", "Con el + cargás una venta desde cualquier pantalla."),
 ];
 
 export const salesIntroSteps = ({ hasTickets }: { hasTickets: boolean }): Step[] => [
   step("sales-day", "El día", "Con las flechas vas a otro día, por si te faltó cargar algo."),
   step("sales-close", "El cierre", "Al terminar, contá la caja. Se precarga con las ventas de cada medio y el día pasa a sumar lo contado."),
   ...(hasTickets ? [step("sales-list", "Las ventas del día", "Tocá una para ver el detalle, corregirla o eliminarla.")] : []),
-  step("sales-add", "Nueva venta", "Primero los productos, después cómo se cobró."),
+  addStep("sales-add", "Nueva venta", "Con el + cargás una venta: primero los productos, después cómo se cobró."),
 ];
 
 export const saleFormSteps = ({ hasProducts }: { hasProducts: boolean }): Step[] => [
@@ -53,11 +61,11 @@ export const closeFormSteps = ({ hasUnits }: { hasUnits: boolean }): Step[] => [
 ];
 
 export const productsIntroSteps = ({ canEdit }: { canEdit: boolean }): Step[] => [
-  step("products-list", "Lo que hay", "Cuánto queda de lo que lleva stock, y el precio de lista. En rojo, lo que quedó en negativo."),
-  step("products-menu", "Mover el stock", "Con los tres puntitos cargás producción, contás lo que queda, anotás merma o ves los movimientos."),
-  step("products-produce", "Cargar producción", "Suma lo que salió de la cocina, sin buscar el producto en la lista."),
-  step("products-scan", "Escanear", "Con la cámara leés el código del envase y cargás lo que entró. Si es un código nuevo, creás el producto ahí mismo."),
-  ...(canEdit ? [step("products-add", "Nuevo producto", "Lo que cargues acá se vende con un toque desde Ventas.")] : []),
+  step("products-list", "Lo que hay", "Cuánto queda y el precio de lista. Tocá un producto para contar lo que queda, cargar merma, ver sus movimientos o editarlo."),
+  step("products-scan", "Escanear", "Con la cámara leés el código del envase y cargás lo que entró."),
+  addStep("products-add", "Entró mercadería", canEdit
+    ? "Con el + sumás lo que entró o lo que hiciste. Si el producto no existe, lo creás en el mismo paso."
+    : "Con el + sumás lo que entró o lo que hiciste."),
 ];
 
 export const PRODUCT_FORM_STEPS: Step[] = [
@@ -70,7 +78,7 @@ export const PRODUCT_FORM_STEPS: Step[] = [
 export const PAYEES_INTRO_STEPS: Step[] = [
   step("payees-filter", "Todos en una lista", "Filtrá por proveedores o por empleados."),
   step("payees-list", "Cuánto se le pagó", "Tocá el nombre para editarlo, y el monto del mes para ver sus gastos."),
-  step("payees-add", "Sumar a alguien", "Después lo elegís al cargar un gasto, y su categoría habitual se completa sola."),
+  addStep("payees-add", "Sumar a alguien", "Después lo elegís al cargar un gasto, y su categoría habitual se completa sola."),
 ];
 
 export const EXPENSE_BUSINESS_STEPS: Step[] = [
@@ -81,7 +89,7 @@ export const EXPENSE_BUSINESS_STEPS: Step[] = [
 
 export const EXPENSES_BUSINESS_INTRO_STEPS: Step[] = [
   step("expenses-filter", "Encontrar un gasto", "Buscá por descripción o categoría. Con Personalizado filtrás por fecha, categoría o medio de pago."),
-  step("expenses-add", "Nuevo egreso", "Monto, categoría y, si corresponde, proveedor o empleado. Si es mercadería para vender, también entra al stock."),
+  addStep("expenses-add", "Nuevo egreso", "Monto, categoría y, si corresponde, proveedor o empleado. Si es mercadería para vender, también entra al stock."),
 ];
 
 export const BUSINESS_TOUR_IDS = [

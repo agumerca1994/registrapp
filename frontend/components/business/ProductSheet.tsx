@@ -1,0 +1,172 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { format, isToday, parseISO } from "date-fns";
+import { es } from "date-fns/locale";
+import { X } from "lucide-react";
+import api from "@/lib/api";
+import { formatARS, getErrorMessage } from "@/lib/utils";
+import { useExitGhost } from "@/lib/motion";
+import { OverlayLayer, useOverlay } from "@/lib/overlay";
+import { GLASS_SHEET, VIOLET } from "@/components/ui/glass";
+import { PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
+import { STOCK_KIND_LABELS, type StockLevel, type StockMovement } from "@/components/business/types";
+import type { Product } from "@/lib/sales";
+
+const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
+const signed = (n: number) => `${n > 0 ? "+" : "−"}${qty(Math.abs(n))}`;
+
+export type ProductAction = "entro" | "conteo" | "merma" | "historial" | "editar";
+
+/**
+ * La ficha de un producto, al tocarlo en la lista: cuánto hay, lo que se le
+ * puede hacer al stock y lo último que pasó. Reemplaza al menú ⋮ de cada fila,
+ * que escondía todo eso detrás de un ícono chico.
+ */
+export function ProductSheet({ product, level, canEdit, onAction, onArchived, onClose }: {
+  product: Product;
+  level?: StockLevel;
+  canEdit: boolean;
+  onAction: (action: ProductAction) => void;
+  onArchived: () => void | Promise<void>;
+  onClose: () => void;
+}) {
+  const ghost = useExitGhost<HTMLDivElement>();
+  const layer = useOverlay();
+  const [moves, setMoves] = useState<StockMovement[] | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const [error, setError] = useState("");
+  const tracked = product.track_stock && !!level;
+
+  useEffect(() => {
+    if (!product.track_stock) return;
+    api.get<StockMovement[]>(`/stock/movements?product_id=${product.id}&limit=3`)
+      .then(({ data }) => setMoves(data)).catch(() => setMoves([]));
+  }, [product.id, product.track_stock]);
+
+  const archive = async () => {
+    setArchiving(true);
+    setError("");
+    try {
+      await api.patch(`/products/${product.id}`, { is_active: false });
+      await onArchived();
+    } catch (err) {
+      setError(getErrorMessage(err, "No se pudo archivar"));
+      setArchiving(false);
+    }
+  };
+
+  const price = product.sale_price !== null && product.sale_price !== "" ? formatARS(product.sale_price).replace(/,00$/, "") : "Sin precio";
+  const onHand = level ? Number(level.on_hand) : 0;
+  const elaborado = product.kind === "elaborado";
+
+  return (
+    <OverlayLayer.Provider value={layer}>
+    <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay
+          ref={ghost}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/30 p-2.5 animate-fade-in"
+          style={{ paddingBottom: "calc(0.625rem + env(safe-area-inset-bottom))" }}
+        >
+          <Dialog.Content
+            aria-describedby={undefined}
+            className={`relative w-full sm:max-w-[400px] max-h-[88vh] overflow-y-auto overscroll-contain rounded-[34px] ${GLASS_SHEET} shadow-flota px-3.5 pt-2.5 pb-3.5 animate-sheet-in outline-none`}
+          >
+            <div className="sm:hidden w-10 h-1 rounded-full bg-ink/20 mx-auto mb-3" />
+            <Dialog.Close aria-label="Cerrar"
+              className="absolute right-3 top-3 w-10 h-10 rounded-full bg-ink/[0.07] text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100">
+              <X className="w-[18px] h-[18px]" />
+            </Dialog.Close>
+
+            <div className="px-1.5 pb-3 sm:pt-2 pr-12">
+              <Dialog.Title className="text-[22px] font-semibold leading-snug tracking-[-0.02em] text-foreground">{product.name}</Dialog.Title>
+              <p className="mt-0.5 text-sm text-[#4A4658]">
+                {PRODUCT_KIND_LABELS[product.kind]}, por {UNIT_LABELS[product.unit].toLowerCase()} · <span className="tabular-nums">{price}</span>
+              </p>
+              {product.barcode && <p className="mt-0.5 font-marca text-xs text-muted-foreground break-all">Código {product.barcode}</p>}
+            </div>
+
+            {tracked ? (
+              <div className={`${VIOLET} rounded-[26px] px-4 pt-3.5 pb-4`} data-testid="product-stock">
+                <p className="text-sm text-white/75">{onHand < 0 ? "Quedó en negativo" : "Hay"}</p>
+                <p className="text-[40px] font-medium leading-[1.1] tracking-[-0.04em] tabular-nums">{qty(onHand)}</p>
+                <p className="mt-1 text-sm text-white/80">
+                  {level!.alert === "negativo" ? `Se vendió más de lo cargado: cargá ${elaborado ? "la producción" : "lo que entró"}.`
+                    : level!.alert === "bajo" ? `Llegó al mínimo (${qty(level!.min_stock ?? 0)}).`
+                    : level!.min_stock !== null ? `Mínimo ${qty(level!.min_stock)}` : " "}
+                </p>
+              </div>
+            ) : (
+              <p className="px-1.5 pb-1 text-sm leading-snug text-[#4A4658]">
+                No lleva stock. Si cargás {elaborado ? "lo que hiciste" : "lo que entró"}, empieza a contarlo.
+              </p>
+            )}
+
+            <div className={`mt-2.5 grid gap-2 ${tracked ? "grid-cols-3" : "grid-cols-1"}`}>
+              <button type="button" onClick={() => onAction("entro")}
+                className="h-12 rounded-full bg-ink text-background font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
+                {elaborado ? "Produje" : "Entró"}
+              </button>
+              {tracked && (
+                <>
+                  <button type="button" onClick={() => onAction("conteo")}
+                    className="h-12 rounded-full bg-white/70 border border-white/80 text-foreground font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
+                    Contar
+                  </button>
+                  <button type="button" onClick={() => onAction("merma")}
+                    className="h-12 rounded-full bg-white/70 border border-white/80 text-foreground font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
+                    Merma
+                  </button>
+                </>
+              )}
+            </div>
+
+            {product.track_stock && (
+              <div className="mt-2.5 rounded-[22px] bg-white/70 border border-white/80 px-3.5">
+                <p className="pt-2.5 pb-1 text-[13px] font-semibold text-[#4A4658]">Últimos movimientos</p>
+                {moves === null ? (
+                  <div className="h-[88px] mb-2.5 rounded-2xl bg-ink/[0.04] animate-pulse" />
+                ) : moves.length === 0 ? (
+                  <p className="pb-2.5 text-sm text-muted-foreground">Todavía no tiene movimientos.</p>
+                ) : (
+                  <div className="divide-y divide-ink/[0.08]">
+                    {moves.map(m => (
+                      <div key={m.id} className="flex items-baseline justify-between gap-3 py-2 text-[15px]">
+                        <span className="min-w-0 truncate text-foreground">
+                          {STOCK_KIND_LABELS[m.kind]}
+                          <span className="text-muted-foreground"> · {isToday(parseISO(m.movement_date)) ? "hoy" : format(parseISO(m.movement_date), "d MMM", { locale: es }).replace(".", "")}</span>
+                        </span>
+                        <span className="shrink-0 font-medium tabular-nums">{signed(Number(m.qty))}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <button type="button" onClick={() => onAction("historial")}
+                  className="w-full min-h-[44px] -mt-px border-t border-ink/[0.08] text-left text-[15px] font-semibold text-[#3B2FB3]">
+                  Ver todos
+                </button>
+              </div>
+            )}
+
+            {canEdit && (
+              <div className="mt-2.5 flex items-center gap-2">
+                <button type="button" onClick={() => onAction("editar")}
+                  className="flex-1 h-12 rounded-full bg-white/70 border border-white/80 text-foreground font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
+                  Editar
+                </button>
+                <button type="button" onClick={archive} disabled={archiving}
+                  className="min-h-[44px] px-4 font-semibold text-[15px] text-muted-foreground disabled:opacity-50">
+                  Archivar
+                </button>
+              </div>
+            )}
+            {error && <p role="alert" className="mt-1 px-1.5 text-sm text-destructive">{error}</p>}
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+    </OverlayLayer.Provider>
+  );
+}
