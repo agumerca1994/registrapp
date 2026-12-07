@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.3.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: escaneá el código de barras con la cámara del celular. En Productos cargás lo que entró de cada producto, uno detrás del otro, y si el código es nuevo creás el producto ahí mismo.",
+      "Negocio: en una venta, \"Escanear\" suma los productos por su código. Con una pistola lectora conectada se suman sin tocar nada.",
+    ],
+  },
+  {
     version: "1.2.3",
     date: "2026-11-30",
     notes: [
