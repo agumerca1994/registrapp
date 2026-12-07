@@ -2,7 +2,8 @@
 
 import { format } from "date-fns";
 import { ledgerAmount } from "@/components/movimientos/Ledger";
-import { PAYMENT_METHOD_LABELS, saleSummary, type Product, type Sale } from "@/lib/sales";
+import { usePaymentMethods } from "@/lib/payment-methods";
+import { saleSummary, type Product, type Sale } from "@/lib/sales";
 
 export const saleTime = (sale: Sale) => format(new Date(sale.created_at + "Z"), "HH:mm");
 
@@ -11,6 +12,7 @@ export const saleTime = (sale: Sale) => format(new Date(sale.created_at + "Z"), 
  * que ordena no es la fecha sino la hora, que va en el mismo lugar y con el mismo gesto.
  */
 export function SaleRow({ sale, products, onOpen }: { sale: Sale; products: Product[]; onOpen: () => void }) {
+  const { labelOf } = usePaymentMethods();
   const [hour, minutes] = saleTime(sale).split(":");
   return (
     <button type="button" onClick={onOpen} data-testid="sale-row"
@@ -21,7 +23,7 @@ export function SaleRow({ sale, products, onOpen }: { sale: Sale; products: Prod
       </span>
       <span className="flex-1 min-w-0">
         <span className="block font-semibold text-[15.5px] text-foreground truncate">{saleSummary(sale, products)}</span>
-        <span className="block text-sm text-muted-foreground truncate">{sale.payments.map(p => PAYMENT_METHOD_LABELS[p.method]).join(" + ")}</span>
+        <span className="block text-sm text-muted-foreground truncate">{sale.payments.map(p => labelOf(p.method)).join(" + ")}</span>
       </span>
       <span className="shrink-0 font-medium text-base text-right tabular-nums text-emerald-800">{ledgerAmount(sale.total)}</span>
     </button>

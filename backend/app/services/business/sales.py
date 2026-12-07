@@ -33,21 +33,26 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import (
-    PAYMENT_METHODS, SALE_KIND_CLOSE, SALE_KIND_TICKET, Sale, SaleLine, SalePayment,
-)
+from app.models.business import SALE_KIND_CLOSE, SALE_KIND_TICKET, Sale, SaleLine, SalePayment
 from app.models.income import IncomeEntry, IncomeSource, IncomeType
 from app.models.tenant import Tenant
 from app.schemas.business import DayBrief, DaySummary, MethodLine, SaleLineIn, SaleOut, SalePaymentIn
+from app.services.business import payment_methods as methods_service
 from app.services.business import stock as stock_service
 from app.services.business.products import assert_owns_product
 from app.services.income import SALES_SYSTEM_KEY
 
 MAX_LINES = 50
+# Cómo se nombran los medios de siempre dentro de una frase ("en efectivo").
+# Uno propio del negocio se nombra como lo escribió el dueño (`method_label`).
 METHOD_LABELS = {
     "efectivo": "efectivo", "debito": "débito", "credito": "crédito",
     "mercadopago": "Mercado Pago", "transferencia": "transferencia", "otro": "otro medio",
 }
+
+
+def method_label(key: str, names: dict[str, str] | None = None) -> str:
+    return METHOD_LABELS.get(key) or (names or {}).get(key) or key
 
 
 def _ars(amount: Decimal) -> str:
@@ -85,16 +90,21 @@ async def ensure_sales_source(db: AsyncSession, tenant_id: int) -> int:
 
 # ── Validación ─────────────────────────────────────────────────────────────────
 
-def _payments(payments: list[SalePaymentIn], *, what: str) -> tuple[list[SalePayment], Decimal]:
+async def _payments(
+    db: AsyncSession, tenant_id: int, payments: list[SalePaymentIn], *, what: str,
+) -> tuple[list[SalePayment], Decimal]:
+    """Un medio desactivado sigue valiendo: lo que se apaga es que se ofrezca,
+    no las ventas que ya lo usaron (editarlas lo vuelve a mandar)."""
     if not payments:
         raise HTTPException(status_code=422, detail=f"Falta {what}")
+    names = await methods_service.labels(db, tenant_id)
     seen: set[str] = set()
     rows: list[SalePayment] = []
     for p in payments:
-        if p.method not in PAYMENT_METHODS:
+        if p.method not in names:
             raise HTTPException(status_code=422, detail=f"Medio de pago desconocido: {p.method}")
         if p.method in seen:
-            raise HTTPException(status_code=422, detail=f"«{METHOD_LABELS[p.method]}» aparece dos veces")
+            raise HTTPException(status_code=422, detail=f"«{method_label(p.method, names)}» aparece dos veces")
         if p.amount <= 0:
             raise HTTPException(status_code=422, detail="Los montos van mayores a cero")
         seen.add(p.method)
@@ -153,7 +163,7 @@ async def create_ticket(
         )
         if existing is not None:
             return existing, False
-    payment_rows, total = _payments(payments, what="cómo se cobró")
+    payment_rows, total = await _payments(db, tenant_id, payments, what="cómo se cobró")
     line_rows = await _lines(db, tenant_id, lines)
     now = _now()
     sale = Sale(
@@ -181,7 +191,7 @@ async def update_ticket(
     """Reemplaza la venta entera (líneas y pagos). Si cambia de día, se
     reconstruyen los dos."""
     await lock_tenant(db, sale.tenant_id)
-    payment_rows, total = _payments(payments, what="cómo se cobró")
+    payment_rows, total = await _payments(db, sale.tenant_id, payments, what="cómo se cobró")
     line_rows = await _lines(db, sale.tenant_id, lines)
     old_date = sale.sale_date
     # Vaciar y flush ANTES de agregar: el flush inserta antes de borrar y los
@@ -238,7 +248,7 @@ async def upsert_close(
     stock): sólo productos, sin precio. Lo que ya restaron los tickets no se
     resta dos veces (`stock.sync_close_movements`)."""
     await lock_tenant(db, tenant_id)
-    payment_rows, total = _payments(counted, what="lo contado")
+    payment_rows, total = await _payments(db, tenant_id, counted, what="lo contado")
     unit_rows = await _lines(db, tenant_id, [u for u in units or [] if u.product_id is not None])
     for row in unit_rows:
         row.unit_price = None
@@ -351,7 +361,10 @@ async def day_summary(db: AsyncSession, tenant_id: int, day: date) -> DaySummary
 
     by_method: list[MethodLine] = []
     warnings: list[str] = []
-    for method in PAYMENT_METHODS:
+    names = await methods_service.labels(db, tenant_id)
+    # En el orden del negocio; una clave que ya no está (no debería) va al final.
+    order = list(names) + [m for m in {**ticketed, **counted} if m not in names]
+    for method in order:
         if method not in ticketed and method not in counted:
             continue
         sold = ticketed.get(method, Decimal(0))
@@ -363,7 +376,7 @@ async def day_summary(db: AsyncSession, tenant_id: int, day: date) -> DaySummary
         by_method.append(MethodLine(method=method, ticketed=sold, counted=got, diff=diff))
         if diff < 0:
             warnings.append(
-                f"Diferencia de caja en {METHOD_LABELS[method]}: se contó {_ars(-diff)} menos "
+                f"Diferencia de caja en {method_label(method, names)}: se contó {_ars(-diff)} menos "
                 "de lo que suman las ventas."
             )
     if close is not None and close.lines:
@@ -418,3 +431,22 @@ async def days_between(db: AsyncSession, tenant_id: int, start: date, end: date)
         )
         for day, d in sorted(days.items(), reverse=True)
     ]
+
+
+async def product_ranking(db: AsyncSession, tenant_id: int, since: date, limit: int = 60) -> list[int]:
+    """Los productos que más salen, para ordenar las sugerencias de una venta:
+    por cuántas ventas los llevaron (lo que más se toca en el mostrador) y, a
+    igualdad, por unidades. Sólo tickets: el cierre del día no dice qué se vendió."""
+    tickets = func.count(func.distinct(SaleLine.sale_id))
+    rows = (await db.execute(
+        select(SaleLine.product_id)
+        .join(Sale, Sale.id == SaleLine.sale_id)
+        .where(
+            Sale.tenant_id == tenant_id, Sale.kind == SALE_KIND_TICKET,
+            Sale.sale_date >= since, SaleLine.product_id.is_not(None),
+        )
+        .group_by(SaleLine.product_id)
+        .order_by(tickets.desc(), func.sum(SaleLine.qty).desc(), SaleLine.product_id)
+        .limit(limit)
+    )).all()
+    return [r.product_id for r in rows]

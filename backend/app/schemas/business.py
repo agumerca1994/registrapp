@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -80,7 +80,9 @@ class ProductOut(BaseModel):
 
 # ── Ventas ───────────────────────────────────────────────────────────────────
 
-PaymentMethod = Literal["efectivo", "debito", "credito", "mercadopago", "transferencia", "otro"]
+# La clave del medio: uno de los de siempre ("efectivo", "mercadopago"…) o uno
+# propio del negocio. La valida el servicio contra `payment_methods`.
+PaymentMethodKey = Annotated[str, Field(min_length=1, max_length=20)]
 
 
 class SaleLineIn(BaseModel):
@@ -92,7 +94,7 @@ class SaleLineIn(BaseModel):
 
 
 class SalePaymentIn(BaseModel):
-    method: PaymentMethod
+    method: PaymentMethodKey
     amount: Decimal
 
 
@@ -226,3 +228,25 @@ class StockLevelOut(BaseModel):
     on_hand: Decimal
     min_stock: Decimal | None = None
     alert: str | None = None  # "negativo" | "bajo"
+
+
+# ── Medios de pago ───────────────────────────────────────────────────────────
+
+class PaymentMethodCreate(BaseModel):
+    label: str
+
+
+class PaymentMethodUpdate(BaseModel):
+    label: str | None = None
+    is_active: bool | None = None
+
+
+class PaymentMethodOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    key: str
+    label: str
+    is_active: bool
+    # Uno de los 6 de siempre: no se renombra.
+    is_default: bool = False

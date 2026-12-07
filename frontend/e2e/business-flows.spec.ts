@@ -128,6 +128,8 @@ test("producto → venta → dos ventas a la vez → cierre → Inicio", async (
     await chip.click();
     await expect(page.getByLabel("Cantidad")).toHaveText("2");
     await page.getByRole("button", { name: /^Cobrar/ }).click();
+    // Cobrar pregunta cómo te pagaron: un toque en el medio guarda la venta.
+    await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
     await expect(page.getByRole("heading", { name: "Nueva venta" })).toHaveCount(0);
     await expect(page.getByTestId("sale-row").filter({ hasText: `2 × E2E Empanada ${stamp}` })).toBeVisible();
 
@@ -293,5 +295,44 @@ test("código de barras: se asigna al escanear, el ingreso suma y la venta lo ag
     for (const m of moves.filter(x => !x.sale_id && !x.expense_entry_id)) await a.del(`/stock/movements/${m.id}`);
     // Archivado y sin código: el código queda libre y el producto no se borra nunca.
     await a.patch(`/products/${product.id}`, { is_active: false, barcode: null });
+  }
+});
+
+
+test("medios de pago: uno propio se ofrece al cobrar y uno apagado no", async ({ page, request }) => {
+  const day = businessToday();
+  await page.goto("/ventas");
+  const a = api(request, await tokenOf(page));
+  // El medio propio se reusa entre corridas: no se borran y hay un tope por negocio.
+  type M = { id: number; key: string; label: string; is_active: boolean };
+  let methods: M[] = await a.get("/payment-methods");
+  const own = methods.find(m => m.label === "E2E Cuenta") ?? await a.post("/payment-methods", { label: "E2E Cuenta" });
+  await a.patch(`/payment-methods/${own.id}`, { is_active: true });
+  const credito = methods.find(m => m.key === "credito")!;
+  await a.patch(`/payment-methods/${credito.id}`, { is_active: false });
+  const sale = { id: 0 };
+  try {
+    await page.goto("/ventas?nueva=1");
+    await page.getByLabel("Total cobrado").fill("1234");
+    await page.getByRole("button", { name: /^Cobrar/ }).click();
+    const sheet = page.getByTestId("charge-methods");
+    await expect(sheet.getByRole("button", { name: "Crédito" })).toHaveCount(0);
+    await sheet.getByRole("button", { name: "E2E Cuenta" }).click();
+    await expect(page.getByTestId("sale-row").filter({ hasText: "E2E Cuenta" }).first()).toBeVisible();
+    const summary: { tickets: { id: number; payments: { method: string }[] }[] } = await a.get(`/sales/day/${day}`);
+    sale.id = summary.tickets.find(t => t.payments.some(p => p.method === own.key))?.id ?? 0;
+    expect(sale.id).toBeGreaterThan(0);
+
+    // Configuración: el medio se apaga con su interruptor.
+    await page.goto("/settings");
+    await page.getByRole("button", { name: /Medios de pago/ }).click();
+    await page.getByRole("switch", { name: "E2E Cuenta" }).click();
+    await expect(page.getByRole("switch", { name: "E2E Cuenta" })).toHaveAttribute("aria-checked", "false");
+    methods = await a.get("/payment-methods");
+    expect(methods.find(m => m.id === own.id)?.is_active).toBe(false);
+  } finally {
+    if (sale.id) await a.del(`/sales/${sale.id}`);
+    await a.patch(`/payment-methods/${own.id}`, { is_active: false });
+    await a.patch(`/payment-methods/${credito.id}`, { is_active: true });
   }
 });

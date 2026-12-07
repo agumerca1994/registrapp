@@ -13,6 +13,7 @@ from app.models.expense import ExpenseCategory
 from app.models.income import IncomeSource
 from app.models.tenant import TENANT_KIND_BUSINESS, Tenant
 from app.services import analytics
+from app.services.business import payment_methods as biz_methods
 from app.services.currency import get_tenant_rate_type
 from app.services.people import people_of
 
@@ -96,7 +97,11 @@ async def get_taxonomy() -> dict[str, Any]:
         )).scalars().all() if kind == TENANT_KIND_BUSINESS else []
 
     business = kind == TENANT_KIND_BUSINESS
+    methods = await biz_methods.list_methods(db, tid) if business else []
     extra = {
+        "payment_methods": [
+            {"key": m.key, "name": m.label, "active": m.is_active} for m in methods
+        ],
         "payees": [
             {"id": p.id, "name": p.name, "kind": p.kind,
              "default_category_id": p.default_category_id}

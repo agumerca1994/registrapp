@@ -22,9 +22,10 @@ import { DayPill } from "@/components/sales/DayPill";
 import { SaleRow } from "@/components/sales/SaleRow";
 import { SaleSheet } from "@/components/sales/SaleSheet";
 import SaleFormModal from "@/components/sales/SaleFormModal";
+import { usePaymentMethods } from "@/lib/payment-methods";
 import DailyCloseModal from "@/components/sales/DailyCloseModal";
 import {
-  PAYMENT_METHOD_LABELS, businessToday, draftFromSale,
+  businessToday, draftFromSale,
   type DaySummary, type Product, type Sale,
 } from "@/lib/sales";
 
@@ -36,6 +37,7 @@ import {
  */
 export default function VentasPage() {
   useAmountsHidden();  // repinta la pantalla al ocultar/mostrar montos
+  const { labelOf } = usePaymentMethods();
   const router = useRouter();
   const reaccionar = useReaccion();
   const { appUser } = useAuth();
@@ -161,7 +163,7 @@ export default function VentasPage() {
                 <div className="mt-1 pb-1 space-y-1 text-[15px]">
                   {summary.by_method.map(m => (
                     <p key={m.method} className="flex items-baseline justify-between gap-4">
-                      <span className="truncate">{PAYMENT_METHOD_LABELS[m.method]}</span>
+                      <span className="truncate">{labelOf(m.method)}</span>
                       <span className="font-medium tabular-nums shrink-0">{formatARS(m.counted ?? m.ticketed)}</span>
                     </p>
                   ))}

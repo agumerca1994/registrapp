@@ -42,7 +42,7 @@ from app.schemas.business import SaleLineIn, SalePaymentIn
 from app.services import quick_capture, wa_bot as wa
 from app.services.business import capture, payees as payees_service, products as products_service, sales, stock
 from app.services.business.capture import fmt_qty
-from app.services.business.sales import METHOD_LABELS
+from app.services.business.sales import method_label
 from app.services.clock import business_today
 from app.services.search import fold_text
 
@@ -355,7 +355,7 @@ async def _sale(db, ctx, inbound, st: dict, day: date) -> list[str]:
         db, tenant_id=ctx.tenant_id, user_id=ctx.id, sale_date=day, lines=lines, payments=payments,
         source="whatsapp",
     )
-    how = " + ".join(f"{_money(p.amount)} en {METHOD_LABELS[p.method]}" for p in payments)
+    how = " + ".join(f"{_money(p.amount)} en {method_label(p.method)}" for p in payments)
     head = f"✅ Venta {_when(day)}: " + (f"{_items_text(items)} · " if items else "") + how
     out = [head + (" (a precio de lista)" if st.get("listed") else "")]
     out += await _stock_warnings(db, ctx.tenant_id, [p for p in products.values() if p.track_stock])
@@ -395,7 +395,7 @@ async def _close(db, ctx, inbound, st: dict, day: date) -> list[str]:
         source="whatsapp",
     )
     summary = await sales.day_summary(db, ctx.tenant_id, day)
-    parts = " · ".join(f"{METHOD_LABELS[p.method]} {_money(p.amount)}" for p in counted)
+    parts = " · ".join(f"{method_label(p.method)} {_money(p.amount)}" for p in counted)
     out = [f"✅ Cierre {_when(day)}: {parts}" + (f" = {_money(close.total)}" if len(counted) > 1 else "")]
     if summary.tickets:
         line = f"Ventas cargadas: {_money(summary.ticketed_total)}"
@@ -644,4 +644,4 @@ async def edit_sale_amount(db, user, inbound, ref: WaMessage, value: str) -> lis
     except HTTPException as exc:
         await db.rollback()
         return await _done(db, ctx, inbound, f"No pude cambiarlo: {exc.detail}")
-    return await _done(db, ctx, inbound, f"✏️ Listo: venta {_when(day)} · {_money(amount)} en {METHOD_LABELS[method]}")
+    return await _done(db, ctx, inbound, f"✏️ Listo: venta {_when(day)} · {_money(amount)} en {method_label(method)}")

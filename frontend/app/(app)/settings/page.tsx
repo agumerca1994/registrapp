@@ -13,6 +13,7 @@ import api from "@/lib/api";
 import { PushNotificationsSection } from "@/components/PushNotificationsSection";
 import { ProfileSection } from "@/components/ProfileSection";
 import { AccountClosureSection } from "@/components/account/AccountClosureSection";
+import { PaymentMethodsSection } from "@/components/settings/PaymentMethodsSection";
 import { formatARS, getErrorMessage, formatPhone } from "@/lib/utils";
 import { BookOpen, Info, Check, CheckCircle2, Copy, DollarSign, Home, MessageCircle, Store, UserPlus } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
@@ -435,6 +436,7 @@ export default function SettingsPage() {
 
         <SettingsGroup title="Preferencias">
           {!business && <CurrencySettingsSection />}
+          {business && !employee && <PaymentMethodsSection />}
           <SettingsRow icon={BookOpen} title="Reiniciar guía" hint="Vuelven las explicaciones y las novedades"
             onClick={() => {
               resetAllTours(APP_TOUR_IDS);

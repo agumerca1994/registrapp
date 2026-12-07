@@ -11,10 +11,11 @@ import { ConfirmDelete } from "@/components/business/ui";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { FIELD } from "@/components/ui/form";
 import { fromCents, toCents } from "@/lib/split";
-import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type DaySummary, type PaymentMethod, type Product } from "@/lib/sales";
+import { usePaymentMethods } from "@/lib/payment-methods";
+import { type DaySummary, type PaymentMethod, type Product } from "@/lib/sales";
 
-// Los que se muestran siempre, aunque el día no tenga ventas por ahí: la caja
-// y la billetera son lo que se cuenta en cualquier mostrador.
+// Los que se muestran siempre si están activos, aunque el día no tenga ventas
+// por ahí: la caja y la billetera son lo que se cuenta en cualquier mostrador.
 const ALWAYS: PaymentMethod[] = ["efectivo", "mercadopago"];
 
 const fmtInput = (n: number) => (n ? n.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "");
@@ -37,14 +38,22 @@ export default function DailyCloseModal({ summary, title, products = [], onSaved
   onClose: () => void;
 }) {
   useAmountsHidden();
+  // Se ofrecen los activos; uno apagado aparece sólo si el día ya lo usó.
+  const { methods: allMethods, active, labelOf } = usePaymentMethods();
+  const order = (keys: string[]) => {
+    const pos = (k: string) => { const i = allMethods.findIndex(m => m.key === k); return i < 0 ? 999 : i; };
+    return [...keys].sort((a, b) => pos(a) - pos(b));
+  };
   const ticketed = Object.fromEntries(summary.by_method.map(m => [m.method, Number(m.ticketed)])) as Record<string, number>;
   const counted = Object.fromEntries(
     (summary.close?.payments ?? []).map(p => [p.method, Number(p.amount)]),
   ) as Record<string, number>;
 
-  const initialMethods = PAYMENT_METHODS.filter(
-    m => ALWAYS.includes(m) || ticketed[m] || counted[m],
-  );
+  const initialMethods = order([...new Set([
+    ...active.filter(m => ALWAYS.includes(m.key)).map(m => m.key),
+    ...Object.keys(ticketed).filter(m => ticketed[m]),
+    ...Object.keys(counted).filter(m => counted[m]),
+  ])]);
   const [methods, setMethods] = useState<PaymentMethod[]>(initialMethods);
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialMethods.map(m => [m, fmtInput(summary.close ? counted[m] ?? 0 : ticketed[m] ?? 0)])),
@@ -69,7 +78,7 @@ export default function DailyCloseModal({ summary, title, products = [], onSaved
   );
 
   const totalCounted = fromCents(methods.reduce((s, m) => s + toCents(parseAmount(values[m] || "0")), 0));
-  const hidden = PAYMENT_METHODS.filter(m => !methods.includes(m));
+  const hidden = active.map(m => m.key).filter(m => !methods.includes(m));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,11 +137,11 @@ export default function DailyCloseModal({ summary, title, products = [], onSaved
                   <div key={m} className="py-2.5" data-testid="close-row">
                     <div className="flex items-center gap-3">
                       <div className="min-w-0 flex-1">
-                        <p className="text-[15px] font-semibold text-foreground truncate">{PAYMENT_METHOD_LABELS[m]}</p>
+                        <p className="text-[15px] font-semibold text-foreground truncate">{labelOf(m)}</p>
                         {sold > 0 && <p className="text-[13px] text-muted-foreground tabular-nums">Vendido {formatARS(sold)}</p>}
                       </div>
                       <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={amountInput}
-                        aria-label={`Contado en ${PAYMENT_METHOD_LABELS[m]}`} placeholder="0"
+                        aria-label={`Contado en ${labelOf(m)}`} placeholder="0"
                         value={values[m] ?? ""} onChange={e => { setError(null); setValues(v => ({ ...v, [m]: e.target.value })); }} />
                     </div>
                     {diff !== 0 && (
@@ -149,8 +158,8 @@ export default function DailyCloseModal({ summary, title, products = [], onSaved
               <div className="flex flex-wrap gap-x-3 px-1.5">
                 {hidden.map(m => (
                   <button key={m} type="button" className="min-h-[44px] text-[15px] font-semibold text-[#3B2FB3]"
-                    onClick={() => { setMethods(ms => PAYMENT_METHODS.filter(x => ms.includes(x) || x === m)); setValues(v => ({ ...v, [m]: "" })); }}>
-                    + {PAYMENT_METHOD_LABELS[m]}
+                    onClick={() => { setMethods(ms => order([...ms, m])); setValues(v => ({ ...v, [m]: "" })); }}>
+                    + {labelOf(m)}
                   </button>
                 ))}
               </div>

@@ -42,9 +42,8 @@ export const saleFormSteps = ({ hasProducts }: { hasProducts: boolean }): Step[]
   step("sale-total", "Lo que cobraste", hasProducts
     ? "Se llena solo con los productos. Si hiciste un descuento o redondeaste, escribilo: lo cobrado es lo que cuenta."
     : "Poné el total. Cuando cargues productos, los vas a poder vender con un toque."),
-  ...(hasProducts ? [step("sale-products", "Los productos", "Tocá lo que vendiste para sumarlo. Si no está en la lista, usá Otra cosa.")] : []),
-  step("sale-method", "Cómo se cobró", "Elegí el medio de pago. Si fueron dos, tocá Dividir el pago."),
-  step("sale-save", "Cobrar y guardar", "Suma la venta al día. Si no tenés señal y lo tocás de nuevo, no se carga dos veces."),
+  ...(hasProducts ? [step("sale-products", "Los productos", "Tocá lo que vendiste para sumarlo; lo que más vendés va primero y la fila se desliza. Si no está, usá Otra cosa.")] : []),
+  step("sale-save", "Cobrar", "Te pregunta cómo te pagaron y suma la venta al día. Si fueron dos medios, tocá Dividir el pago. Los medios se eligen en Configuración."),
 ];
 
 export const closeFormSteps = ({ hasUnits }: { hasUnits: boolean }): Step[] => [
