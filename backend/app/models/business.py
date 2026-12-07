@@ -86,6 +86,9 @@ class Product(Base):
     # El código del envase (EAN/UPC) o uno propio: lo que lee el escáner para
     # cargar stock o vender. Guardado sin espacios.
     barcode: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # El color de sus barras en Inicio ("#rrggbb"): se elige al azar al crearlo,
+    # distinto de los que ya tienen los otros productos del negocio.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 

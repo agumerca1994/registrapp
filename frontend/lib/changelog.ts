@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.9.2",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: cada producto tiene su propio color en \"Lo más vendido\" de Inicio, distinto del de los demás. Antes eran todos violetas.",
+    ],
+  },
+  {
     version: "1.9.1",
     date: "2026-12-07",
     notes: [

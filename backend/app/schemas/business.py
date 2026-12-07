@@ -75,6 +75,7 @@ class ProductOut(BaseModel):
     track_stock: bool = False
     min_stock: Decimal | None = None
     barcode: str | None = None
+    color: str | None = None
     is_active: bool = True
 
 

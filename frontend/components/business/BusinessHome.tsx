@@ -50,7 +50,7 @@ interface BusinessSummary {
   spend_by_payee: PayeeSpend[];
   sales_total: number;
   sales_by_method: { method: PaymentMethod; total: number }[];
-  top_products: { product_id: number | null; name: string; qty: number; revenue: number }[];
+  top_products: { product_id: number | null; name: string; color: string | null; qty: number; revenue: number }[];
   stock_alerts: { product_id: number; name: string; on_hand: number | string; alert: "negativo" | "bajo" }[];
 }
 
@@ -206,7 +206,8 @@ function MonthBreakdowns({ data, monthLabel }: { data: BusinessSummary; monthLab
       rows: data.top_products.map((p, i) => ({
         key: `${p.product_id ?? "libre"}-${i}`,
         label: `${p.name} × ${Number(p.qty).toLocaleString("es-AR")}`,
-        color: "#5B4FE9",
+        // Cada producto con el suyo; lo vendido sin producto, en gris.
+        color: p.color ?? "#94a3b8",
         total: p.revenue, total_usd: 0, ars_equivalent: Number(p.revenue),
       })),
     },
