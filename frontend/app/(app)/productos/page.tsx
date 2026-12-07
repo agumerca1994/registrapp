@@ -237,7 +237,7 @@ export default function ProductosPage() {
       {canEdit && <Fab label="Nuevo producto" data-tour="products-add" onClick={() => setCreating(true)} />}
 
       {(creating || editing) && (
-        <ProductFormModal product={editing ?? undefined} onClose={close}
+        <ProductFormModal takenCodes={products.flatMap(p => (p.barcode ? [p.barcode] : []))} product={editing ?? undefined} onClose={close}
           onSaved={saved => {
             reaccionar("guardado", !editing ? "Producto creado"
               : saved.is_active === editing.is_active ? "Producto guardado"
@@ -255,7 +255,7 @@ export default function ProductosPage() {
         />
       )}
       {creatingCode && (
-        <ProductFormModal initialBarcode={creatingCode} onClose={close}
+        <ProductFormModal takenCodes={products.flatMap(p => (p.barcode ? [p.barcode] : []))} initialBarcode={creatingCode} onClose={close}
           onSaved={async saved => {
             reaccionar("guardado", "Producto creado");
             await onSaved();

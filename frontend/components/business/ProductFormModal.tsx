@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
-import { cleanCode } from "@/lib/barcode";
+import { cleanCode, generateEan13 } from "@/lib/barcode";
 import { getErrorMessage, parseAmount } from "@/lib/utils";
 import ProductTour from "@/components/ProductTour";
 import { PRODUCT_FORM_STEPS } from "@/components/business/tours";
@@ -27,8 +27,10 @@ export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "P
  * precio es el de lista: lo que propone una venta, que después se puede cobrar
  * distinto. Archivar no borra nada: las ventas viejas lo siguen nombrando.
  */
-export function ProductFormModal({ product, initialBarcode, onSaved, onClose }: {
+export function ProductFormModal({ product, initialBarcode, takenCodes = [], onSaved, onClose }: {
   product?: Product;
+  /** Los códigos que ya tienen otros productos: uno generado no los repite. */
+  takenCodes?: string[];
   /** Un código recién escaneado que no era de ningún producto. */
   initialBarcode?: string;
   onSaved: (p: Product) => void | Promise<void>;
@@ -94,18 +96,13 @@ export function ProductFormModal({ product, initialBarcode, onSaved, onClose }: 
                   { value: "reventa", label: "Reventa" },
                 ]}
               />
-              <p className="mt-1.5 px-1.5 text-sm leading-snug text-[#4A4658]">
-                {kind === "elaborado"
-                  ? "Lo produce el negocio. La materia prima se carga como gasto."
-                  : "Se compra hecho y se vende igual: entra al stock con la compra."}
-              </p>
             </div>
             <div>
-              <FieldLabel hint="(opcional)">Código de barras</FieldLabel>
+              <FieldLabel hint="(opcional)">Código</FieldLabel>
               <div className="relative">
-                <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código de barras"
+                <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código"
                   autoCapitalize="off" autoCorrect="off" spellCheck={false}
-                  placeholder="El del envase, o uno tuyo"
+                  placeholder="El del envase, o generá uno"
                   value={barcode} onChange={e => setBarcode(e.target.value)} />
                 <button type="button" onClick={() => setScanning(true)} aria-label="Escanear el código"
                   className="absolute right-1 top-1/2 -translate-y-1/2 mt-0.5 w-11 h-11 rounded-full text-[#3B2FB3] flex items-center justify-center active:bg-ink/[0.06]">
@@ -137,7 +134,8 @@ export function ProductFormModal({ product, initialBarcode, onSaved, onClose }: 
       </FormSheet>
       {/* Hermano de la hoja, no adentro: ver BarcodeScanner. */}
       {scanning && (
-        <BarcodeScanner stacked title="Escaneá el código" hint="El del envase del producto."
+        <BarcodeScanner stacked title="Escaneá el código" hint="El del envase, o generá uno si no tiene."
+          onGenerate={() => generateEan13(takenCodes)}
           onClose={() => setScanning(false)}
           onCode={code => { setBarcode(code); setScanning(false); }} />
       )}

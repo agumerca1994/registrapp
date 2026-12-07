@@ -96,3 +96,41 @@ export function useScannerKeys(enabled: boolean, onCode: (code: string) => void)
     return () => window.removeEventListener("keydown", onKey, true);
   }, [enabled]);
 }
+
+// ── Generar un código propio ────────────────────────────────────────────────
+// Un EAN-13 que empieza con 2: GS1 reserva 20–29 para uso interno de un
+// comercio, así que nunca choca con el código de un envase. Lo lee cualquier
+// escáner (el de la app y una pistola lectora).
+
+const EAN_L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"];
+const EAN_G = ["0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111"];
+const EAN_R = ["1110010", "1100110", "1101100", "1000010", "1011100", "1001110", "1010000", "1000100", "1001000", "1110100"];
+const EAN_PARITY = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"];
+
+export function ean13CheckDigit(first12: string): number {
+  const sum = [...first12].reduce((s, d, i) => s + Number(d) * (i % 2 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10;
+}
+
+/** Un EAN-13 nuevo de uso interno, que no esté en `taken`. */
+export function generateEan13(taken: Iterable<string> = []): string {
+  const used = new Set(taken);
+  for (;;) {
+    const digits = new Uint8Array(11);
+    crypto.getRandomValues(digits);
+    const first12 = "2" + Array.from(digits, d => String(d % 10)).join("");
+    const code = first12 + ean13CheckDigit(first12);
+    if (!used.has(code)) return code;
+  }
+}
+
+/** Los 95 módulos de un EAN-13 ("1" = barra), para dibujarlo. */
+export function ean13Modules(code: string): string {
+  const d = [...code].map(Number);
+  const parity = EAN_PARITY[d[0]];
+  let out = "101";
+  for (let i = 1; i <= 6; i++) out += (parity[i - 1] === "L" ? EAN_L : EAN_G)[d[i]];
+  out += "01010";
+  for (let i = 7; i <= 12; i++) out += EAN_R[d[i]];
+  return out + "101";
+}
