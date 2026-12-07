@@ -129,21 +129,25 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
         <ProductTour tourId="sale-form" steps={saleFormSteps({ hasProducts: active.length > 0 })} />
         <form noValidate onSubmit={submit} className={FORM_SHEET_FORM}>
           <div className={FORM_SHEET_BODY}>
-            <div data-tour="sale-total">
-              <AmountField label="Total cobrado" currency="ARS"
-                value={draft.totalTouched ? draft.total : (fromLines ? fromLines.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "")}
-                onChange={e => set({ total: e.target.value, totalTouched: e.target.value.trim() !== "" })}
-                footer={draft.totalTouched && fromLines > 0 && Math.round(fromLines * 100) !== Math.round(total * 100)
-                  ? <p className="mt-1 text-sm text-[#4A4658]">Los productos suman {formatARS(fromLines)}.</p>
-                  : undefined} />
+            {/* Escanear va al lado del monto, del mismo alto: es lo primero que
+                se hace en el mostrador cuando los productos tienen código. */}
+            <div className="flex items-stretch gap-2">
+              <div data-tour="sale-total" className="min-w-0 flex-1">
+                <AmountField label="Total cobrado" currency="ARS"
+                  value={draft.totalTouched ? draft.total : (fromLines ? fromLines.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "")}
+                  onChange={e => set({ total: e.target.value, totalTouched: e.target.value.trim() !== "" })}
+                  footer={draft.totalTouched && fromLines > 0 && Math.round(fromLines * 100) !== Math.round(total * 100)
+                    ? <p className="mt-1 text-sm text-[#4A4658]">Los productos suman {formatARS(fromLines)}.</p>
+                    : undefined} />
+              </div>
+              {scannable && (
+                <button type="button" onClick={() => setScanning(true)} data-tour="sale-scan"
+                  className="w-[92px] shrink-0 rounded-[22px] bg-[linear-gradient(165deg,#4A3FC4_0%,#352A9E_100%)] text-white flex flex-col items-center justify-center gap-1.5 active:scale-[0.97] transition-transform duration-100">
+                  <ScanBarcode className="w-8 h-8" strokeWidth={1.75} />
+                  <span className="text-sm font-semibold">Escanear</span>
+                </button>
+              )}
             </div>
-
-            {scannable && (
-              <button type="button" onClick={() => setScanning(true)} data-tour="sale-scan"
-                className="inline-flex items-center gap-2 min-h-[44px] rounded-full bg-card border border-border text-foreground px-4 font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
-                <ScanBarcode className="w-[18px] h-[18px] text-[#3B2FB3]" /> Escanear
-              </button>
-            )}
 
             {active.length > 0 ? (
               // Alto fijo: un catálogo largo no puede empujar cómo se cobró fuera de la hoja.
