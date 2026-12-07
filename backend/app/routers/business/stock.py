@@ -47,7 +47,7 @@ async def create_movement(
     await sales_service.lock_tenant(db, tenant_id)
     movement = await stock_service.record_movement(
         db, tenant_id=tenant_id, user_id=actor.user.id, product_id=body.product_id, kind=body.kind,
-        qty=body.qty, movement_date=body.movement_date, notes=body.notes,
+        qty=body.qty, movement_date=body.movement_date, notes=body.notes, expires_on=body.expires_on,
         unit_cost=None if actor.is_employee else body.unit_cost,
     )
     await db.commit()

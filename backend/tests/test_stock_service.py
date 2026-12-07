@@ -148,3 +148,21 @@ async def test_levels_flag_negative_and_low_and_linked_moves_are_protected(db):
     with pytest.raises(HTTPException) as exc:
         await stock.delete_manual_movement(db, 1, sale_move.id)
     assert exc.value.status_code == 409
+
+
+async def test_what_comes_in_can_carry_an_expiry_date(db):
+    empanada = await _product(db)
+    move = await stock.record_movement(db, tenant_id=1, user_id=1, product_id=empanada.id,
+                                       kind="produccion", qty=Decimal("30"), movement_date=DAY,
+                                       expires_on=date(2026, 10, 12))
+    assert move.expires_on == date(2026, 10, 12)
+    with pytest.raises(HTTPException) as exc:
+        await stock.record_movement(db, tenant_id=1, user_id=1, product_id=empanada.id,
+                                    kind="produccion", qty=Decimal("1"), movement_date=DAY,
+                                    expires_on=date(2026, 10, 8))
+    assert exc.value.status_code == 422
+    with pytest.raises(HTTPException) as exc:
+        await stock.record_movement(db, tenant_id=1, user_id=1, product_id=empanada.id,
+                                    kind="merma", qty=Decimal("1"), movement_date=DAY,
+                                    expires_on=date(2026, 10, 12))
+    assert exc.value.status_code == 422

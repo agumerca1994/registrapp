@@ -43,6 +43,8 @@ export interface StockMovement {
   qty: number | string;
   movement_date: string;
   unit_cost: number | string | null;
+  /** Cuándo vence lo que entró (producción o ingreso). */
+  expires_on: string | null;
   counted_qty: number | string | null;
   expense_entry_id: number | null;
   sale_id: number | null;

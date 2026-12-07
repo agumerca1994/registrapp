@@ -251,6 +251,9 @@ class StockMovement(Base):
     qty: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     movement_date: Mapped[date] = mapped_column(Date)
     unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Cuándo vence lo que entró (producción o ingreso). Opcional: un dato para
+    # mostrar, que todavía no mueve nada solo.
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     counted_qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     expense_entry_id: Mapped[int | None] = mapped_column(
         ForeignKey("expense_entries.id", ondelete="CASCADE"), nullable=True, index=True

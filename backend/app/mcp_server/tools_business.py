@@ -470,6 +470,7 @@ async def record_stock_movement(
     movement_date: str | None = None,
     unit_cost: float | None = None,
     notes: str | None = None,
+    expires_on: str | None = None,
     dry_run: bool = True,
 ) -> dict[str, Any]:
     """Un movimiento de stock cargado a mano.
@@ -493,6 +494,7 @@ async def record_stock_movement(
         movement_date: YYYY-MM-DD (default: hoy, día de negocio).
         unit_cost: Costo por unidad (sólo en "compra", opcional).
         notes: Nota libre.
+        expires_on: YYYY-MM-DD, cuándo vence (sólo produccion o compra, opcional).
         dry_run: true = vista previa (default). false = guardar.
     """
     if kind not in STOCK_KINDS:
@@ -517,11 +519,13 @@ async def record_stock_movement(
                     qty=_dec(qty, "qty", places="0.001"), movement_date=day,
                     unit_cost=None if unit_cost is None else _dec(unit_cost, "unit_cost", allow_zero=True),
                     notes=notes, source="mcp",
+                    expires_on=parse_date(expires_on, "expires_on") if expires_on else None,
                 )
             after_qty = (await stock.on_hand(db, tid, [pid])).get(pid, Decimal(0))
             moved = None if movement is None else {
                 "id": None if dry_run else movement.id, "kind": movement.kind, "qty": f(movement.qty, 3),
                 "date": movement.movement_date.isoformat(),
+                "expires_on": movement.expires_on.isoformat() if movement.expires_on else None,
             }
             result = {
                 "action": kind, "product": name, "product_id": pid, "movement": moved,

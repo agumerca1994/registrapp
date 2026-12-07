@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import api from "@/lib/api";
 import { getErrorMessage, parseAmount } from "@/lib/utils";
 import { DateField, FIELD, FieldLabel, FormGrid, SelectField } from "@/components/ui/form";
@@ -33,6 +34,11 @@ export function StockMovementModal({ action, products, productId, onSaved, onClo
   const [qty, setQty] = useState("");
   const [day, setDay] = useState(businessToday());
   const [notes, setNotes] = useState("");
+  // Vencimiento y nota quedan detrás de un "+": la mayoría de las veces no hacen falta.
+  const [showExpiry, setShowExpiry] = useState(false);
+  const [expires, setExpires] = useState("");
+  const [showNotes, setShowNotes] = useState(false);
+  const entersStock = action === "produccion" || action === "compra";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,6 +50,7 @@ export function StockMovementModal({ action, products, productId, onSaved, onClo
       setError(action === "conteo" ? "Poné cuántas quedan (puede ser 0)." : "Poné una cantidad mayor a cero.");
       return;
     }
+    if (showExpiry && expires && expires < day) { setError("El vencimiento no puede ser antes de la fecha."); return; }
     setSaving(true);
     setError("");
     try {
@@ -52,6 +59,7 @@ export function StockMovementModal({ action, products, productId, onSaved, onClo
       } else {
         await api.post("/stock/movements", {
           product_id: Number(product), kind: action, qty: amount, movement_date: day, notes: notes.trim() || null,
+          expires_on: entersStock && showExpiry && expires ? expires : null,
         });
       }
       await onSaved();
@@ -78,15 +86,37 @@ export function StockMovementModal({ action, products, productId, onSaved, onClo
                 autoFocus value={qty} onChange={e => setQty(e.target.value)} />
             </div>
             <div>
-              <FieldLabel>Fecha</FieldLabel>
+              <FieldLabel>{action === "produccion" ? "Fecha de producción" : "Fecha"}</FieldLabel>
               <DateField value={day} onChange={setDay} />
             </div>
           </FormGrid>
-          {action !== "conteo" && (
+          {entersStock && showExpiry && (
             <div>
-              <FieldLabel hint="(opcional)">Nota</FieldLabel>
-              <input className={FIELD} maxLength={255} aria-label="Nota" value={notes} onChange={e => setNotes(e.target.value)}
+              <FieldLabel>Fecha de vencimiento</FieldLabel>
+              <DateField value={expires} onChange={setExpires} />
+            </div>
+          )}
+          {action !== "conteo" && showNotes && (
+            <div>
+              <FieldLabel>Nota</FieldLabel>
+              <input className={FIELD} maxLength={255} aria-label="Nota" autoFocus value={notes} onChange={e => setNotes(e.target.value)}
                 placeholder={action === "merma" ? "Se quemaron en el horno" : ""} />
+            </div>
+          )}
+          {action !== "conteo" && (!showExpiry && entersStock || !showNotes) && (
+            <div className="flex flex-wrap gap-x-4">
+              {entersStock && !showExpiry && (
+                <button type="button" onClick={() => setShowExpiry(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-1.5 text-[15px] font-semibold text-[#3B2FB3]">
+                  <Plus className="w-4 h-4" /> Vencimiento
+                </button>
+              )}
+              {!showNotes && (
+                <button type="button" onClick={() => setShowNotes(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-1.5 text-[15px] font-semibold text-[#3B2FB3]">
+                  <Plus className="w-4 h-4" /> Nota
+                </button>
+              )}
             </div>
           )}
         </div>
