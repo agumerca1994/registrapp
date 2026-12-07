@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, MoreVertical } from "lucide-react";
+import { ChevronDown, MoreVertical, ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { isEmployee } from "@/lib/account";
@@ -18,8 +18,10 @@ import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, LoadError, SCREEN_TITLE } from
 import { ProductFormModal, PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
 import { StockMovementModal, type StockAction } from "@/components/business/StockMovementModal";
 import { StockHistoryModal } from "@/components/business/StockHistoryModal";
+import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
+import { UnknownCodeSheet } from "@/components/business/UnknownCodeSheet";
 import type { StockLevel } from "@/components/business/types";
-import type { Product } from "@/lib/sales";
+import { productByCode, type Product } from "@/lib/sales";
 
 const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
@@ -28,6 +30,10 @@ const qty = (n: number | string) => Number(n).toLocaleString("es-AR", { maximumF
  * Ventas; los que llevan stock muestran cuánto hay, y en rojo cuando quedó en
  * negativo (se vendió algo cuya producción no se cargó). Los archivados quedan
  * abajo, plegados: no se borran porque las ventas viejas los siguen nombrando.
+ *
+ * "Escanear" carga stock con el código del envase: un código conocido abre el
+ * ingreso de ese producto, y al guardarlo la cámara vuelve, así se recibe un
+ * pedido entero de corrido. Uno desconocido se crea o se le pone a un producto.
  */
 export default function ProductosPage() {
   useAmountsHidden();  // repinta la pantalla al ocultar/mostrar montos
@@ -43,7 +49,11 @@ export default function ProductosPage() {
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [creating, setCreating] = useState(false);
-  const [moving, setMoving] = useState<{ action: StockAction; productId?: number } | null>(null);
+  const [moving, setMoving] = useState<{ action: StockAction; productId?: number; fromScan?: boolean } | null>(null);
+  // `feedback`: lo último que se cargó, para verlo al volver a la cámara.
+  const [scan, setScan] = useState<{ feedback?: ScanResult; skipCode?: string } | null>(null);
+  const [unknownCode, setUnknownCode] = useState<string | null>(null);
+  const [creatingCode, setCreatingCode] = useState<string | null>(null);
   const [history, setHistory] = useState<Product | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const wantsProduce = useRef(false);
@@ -78,13 +88,28 @@ export default function ProductosPage() {
 
   const active = products.filter(p => p.is_active);
   const archived = products.filter(p => !p.is_active);
-  const close = () => { setEditing(null); setCreating(false); setMoving(null); };
+  const close = () => { setEditing(null); setCreating(false); setMoving(null); setCreatingCode(null); setUnknownCode(null); };
   const onSaved = async () => { close(); await load(); };
-  const stockSaved = (action: StockAction) => {
-    reaccionar("guardado", action === "merma" ? "Merma cargada"
+  const stockSaved = async (action: StockAction) => {
+    const text = action === "merma" ? "Merma cargada"
       : action === "conteo" ? "Conteo guardado"
-      : action === "compra" ? "Ingreso cargado" : "Producción cargada");
-    return onSaved();
+      : action === "compra" ? "Ingreso cargado" : "Producción cargada";
+    const scanned = moving?.fromScan ? products.find(p => p.id === moving.productId) : undefined;
+    // Volviendo a la cámara, la t quedaría tapada: lo dice el aviso del escáner.
+    if (!scanned) reaccionar("guardado", text);
+    await onSaved();
+    if (scanned) setScan({ feedback: { tone: "ok", text: `${text}: ${scanned.name}` }, skipCode: scanned.barcode ?? undefined });
+  };
+  const startStock = (productId: number) => setMoving({ action: "produccion", productId, fromScan: true });
+
+  const onScan = (code: string): ScanResult | void => {
+    const p = productByCode(products, code);
+    if (p && p.is_active) { setScan(null); startStock(p.id); return; }
+    if (p) return { tone: "warn", text: `${p.name} está archivado. Restauralo para cargarle stock.` };
+    if (!canEdit) return { tone: "warn", text: "Ese código no está en tus productos. Lo carga el dueño o un socio." };
+    setScan(null);
+    if (active.length === 0) setCreatingCode(code);
+    else setUnknownCode(code);
   };
   const steps = useMemo(() => productsIntroSteps({ canEdit }), [canEdit]);
   // Un producto de reventa no se "produce": entra.
@@ -111,12 +136,20 @@ export default function ProductosPage() {
       {!loading && !loadError && active.length > 0 && <ProductTour tourId="products-intro" steps={steps} />}
       <div className="flex items-center justify-between gap-3">
         <h1 className={SCREEN_TITLE}>Productos</h1>
-        {active.length > 0 && (
-          <button data-tour="products-produce" onClick={() => setMoving({ action: "produccion" })}
-            className="shrink-0 h-11 px-4 rounded-full bg-ink text-background font-semibold text-[14.5px] active:scale-[0.97] transition-transform duration-100">
-            Cargar producción
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {!loading && !loadError && (active.length > 0 || canEdit) && (
+            <button data-tour="products-scan" onClick={() => setScan({})} aria-label="Escanear un código" title="Escanear un código"
+              className="w-11 h-11 rounded-full bg-card border border-border text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100">
+              <ScanBarcode className="w-5 h-5" />
+            </button>
+          )}
+          {active.length > 0 && (
+            <button data-tour="products-produce" onClick={() => setMoving({ action: "produccion" })}
+              className="h-11 px-4 rounded-full bg-ink text-background font-semibold text-[14.5px] active:scale-[0.97] transition-transform duration-100">
+              Cargar producción
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -220,6 +253,26 @@ export default function ProductosPage() {
           onSaved={() => stockSaved(movingAction)}
           onClose={close}
         />
+      )}
+      {creatingCode && (
+        <ProductFormModal initialBarcode={creatingCode} onClose={close}
+          onSaved={async saved => {
+            reaccionar("guardado", "Producto creado");
+            await onSaved();
+            startStock(saved.id);
+          }} />
+      )}
+      {unknownCode && (
+        <UnknownCodeSheet code={unknownCode} products={products} onClose={close}
+          onCreate={() => { setCreatingCode(unknownCode); setUnknownCode(null); }}
+          onAssigned={async saved => {
+            await onSaved();
+            startStock(saved.id);
+          }} />
+      )}
+      {scan && (
+        <BarcodeScanner title="Escaneá el código" hint="Cargás lo que entró de ese producto."
+          initialFeedback={scan.feedback} skipCode={scan.skipCode} onCode={onScan} onClose={() => setScan(null)} />
       )}
       {history && (
         <StockHistoryModal productId={history.id} productName={history.name}

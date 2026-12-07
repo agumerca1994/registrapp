@@ -1,18 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Minus, Plus, ScanBarcode, Trash2 } from "lucide-react";
 import api from "@/lib/api";
+import { useScannerKeys } from "@/lib/barcode";
 import { formatARS, getErrorMessage } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { ChoiceChips } from "@/components/ui/choice-chips";
 import ProductTour from "@/components/ProductTour";
 import { saleFormSteps } from "@/components/business/tours";
 import { FIELD, FieldLabel } from "@/components/ui/form";
+import { BarcodeScanner, type ScanResult } from "@/components/business/BarcodeScanner";
 import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import {
   PAYMENT_METHOD_LABELS, PAYMENT_METHODS, buildSaleBody, chargedTotal, linesTotal, newLineKey,
-  newSaleDraft, validateSale, type PaymentMethod, type Product, type Sale, type SaleDraft,
+  newSaleDraft, productByCode, validateSale, type PaymentMethod, type Product, type Sale, type SaleDraft,
 } from "@/lib/sales";
 
 const METHOD_OPTIONS = PAYMENT_METHODS.map(m => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }));
@@ -32,6 +34,8 @@ function priceText(p: Product): string {
  * - El botón queda deshabilitado mientras guarda y la venta lleva un
  *   `client_ref`: un doble toque o un reintento no la cargan dos veces.
  * - Un error deja el formulario abierto con todo lo cargado.
+ * - Con productos que tienen código, "Escanear" los suma con la cámara, y una
+ *   pistola lectora los suma sin abrir nada (`useScannerKeys`).
  *
  * Eliminar una venta está en su ficha (`SaleSheet`).
  */
@@ -49,16 +53,34 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const [draft, setDraft] = useState<SaleDraft>(() => initial ?? newSaleDraft(saleDate));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  // Lo último que se dibujó: el escáner suma de corrido y tiene que contar
+  // sobre lo que ya sumó, no sobre lo que había al abrirlo.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   const set = (patch: Partial<SaleDraft>) => { setError(null); setDraft(d => ({ ...d, ...patch })); };
 
   const addProduct = (p: Product) => {
-    const existing = draft.lines.find(l => l.product_id === p.id);
-    set({
-      lines: existing
-        ? draft.lines.map(l => (l === existing ? { ...l, qty: l.qty + 1 } : l))
-        : [...draft.lines, { key: newLineKey(), product_id: p.id, description: "", qty: 1, unit_price: priceText(p) }],
+    setError(null);
+    setDraft(d => {
+      const existing = d.lines.find(l => l.product_id === p.id);
+      return {
+        ...d,
+        lines: existing
+          ? d.lines.map(l => (l === existing ? { ...l, qty: l.qty + 1 } : l))
+          : [...d.lines, { key: newLineKey(), product_id: p.id, description: "", qty: 1, unit_price: priceText(p) }],
+      };
     });
+  };
+
+  const addByCode = (code: string): ScanResult => {
+    const p = productByCode(products, code);
+    if (!p) return { tone: "warn", text: `El código ${code} no está en tus productos` };
+    if (!p.is_active) return { tone: "warn", text: `${p.name} está archivado` };
+    const qty = (draftRef.current.lines.find(l => l.product_id === p.id)?.qty ?? 0) + 1;
+    addProduct(p);
+    return { tone: "ok", text: qty > 1 ? `${p.name}: van ${qty}` : `${p.name} agregado` };
   };
   const changeQty = (key: string, delta: number) =>
     set({
@@ -72,6 +94,12 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const total = chargedTotal(draft);
   const fromLines = linesTotal(draft);
   const active = products.filter(p => p.is_active);
+  // Sin ningún producto con código, escanear no encontraría nada.
+  const scannable = active.some(p => p.barcode);
+  useScannerKeys(scannable && !scanning, code => {
+    const result = addByCode(code);
+    if (result.tone === "warn") setError(result.text);
+  });
   const stepper = "w-10 h-10 rounded-full bg-ink/[0.07] text-foreground flex items-center justify-center active:scale-[0.95] transition-transform duration-100";
 
   const submit = async (e: React.FormEvent) => {
@@ -107,6 +135,13 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                   ? <p className="mt-1 text-sm text-[#4A4658]">Los productos suman {formatARS(fromLines)}.</p>
                   : undefined} />
             </div>
+
+            {scannable && (
+              <button type="button" onClick={() => setScanning(true)} data-tour="sale-scan"
+                className="inline-flex items-center gap-2 min-h-[44px] rounded-full bg-card border border-border text-foreground px-4 font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
+                <ScanBarcode className="w-[18px] h-[18px] text-[#3B2FB3]" /> Escanear
+              </button>
+            )}
 
             {active.length > 0 ? (
               // Alto fijo: un catálogo largo no puede empujar cómo se cobró fuera de la hoja.
@@ -206,6 +241,11 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
             label={total > 0 ? `Cobrar ${formatARS(total).replace(/,00$/, "")}` : "Guardar"} />
         </form>
       </FormSheet>
+      {/* Hermano de la hoja, no adentro: ver BarcodeScanner. */}
+      {scanning && (
+        <BarcodeScanner stacked title="Escaneá los productos" hint="Uno por uno. Para sumar otro igual, alejalo y volvé a acercarlo."
+          onClose={() => setScanning(false)} onCode={addByCode} />
+      )}
     </>
   );
 }
