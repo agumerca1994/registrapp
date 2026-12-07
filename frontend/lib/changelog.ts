@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.8.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: al crear un producto elegís cómo se vende: por unidad, por porción o por kilo.",
+      "Negocio: lo que se vende por kilo se cobra poniendo los kilos (por ejemplo 0,75), y el total se calcula solo.",
+      "Negocio: la producción, el conteo, la merma y el stock se cargan y se muestran en kilos o porciones según el producto.",
+    ],
+  },
+  {
     version: "1.7.0",
     date: "2026-12-07",
     notes: [

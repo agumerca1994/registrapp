@@ -269,6 +269,49 @@ test("entró mercadería: un producto que no existe se crea y suma en el mismo p
   }
 });
 
+test("por kilo: se crea vendiéndose por kilo, la producción y el stock van en kilos y la venta pide los kilos", async ({ page, request }) => {
+  const stamp = Date.now();
+  const day = businessToday();
+  const name = `E2E Helado ${stamp}`;
+  await page.goto("/productos");
+  const a = api(request, await tokenOf(page));
+  await clearDay(a, day);
+  try {
+    await page.getByRole("button", { name: "Entró mercadería o produje" }).click();
+    await page.getByLabel("Buscar un producto").fill(name);
+    await page.getByRole("option", { name: `Crear «${name}»` }).click();
+    await page.getByRole("group", { name: "Se vende por" }).getByRole("button", { name: "Kilo" }).click();
+    await page.getByLabel("Precio del kilo").fill("8.000");
+    await page.getByLabel("Cuántos kilos hiciste").fill("2,5");
+    await page.getByRole("button", { name: "Crear y sumar 2,5 kg" }).click();
+    await expect(page.getByTestId("product-row").filter({ hasText: name })).toContainText("Hay 2,5 kg");
+    const created = (await a.get("/products")).find((p: { name: string }) => p.name === name);
+    expect(created.unit).toBe("kg");
+
+    // La venta no suma de a uno: pide cuántos kilos.
+    await page.goto("/ventas");
+    await page.getByRole("button", { name: "Nueva venta" }).click();
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await page.getByLabel(`Kilos de ${name}`).fill("0,5");
+    await page.getByRole("button", { name: /^Cobrar/ }).click();
+    await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
+    await expect(page.getByTestId("sale-row").filter({ hasText: `0,5 kg de ${name}` })).toBeVisible();
+    const sale: { total: string } = await a.get(`/sales/day/${day}`);
+    expect(Number(sale.total)).toBe(4000);
+
+    await page.goto("/productos");
+    await expect(page.getByTestId("product-row").filter({ hasText: name })).toContainText("Hay 2 kg");
+  } finally {
+    await clearDay(a, day);
+    const created = (await a.get("/products?include_inactive=true")).find((p: { name: string }) => p.name === name);
+    if (created) {
+      const moves: { id: number; sale_id?: number | null }[] = await a.get(`/stock/movements?product_id=${created.id}`);
+      for (const m of moves) if (!m.sale_id) await a.del(`/stock/movements/${m.id}`).catch(() => {});
+      await a.patch(`/products/${created.id}`, { is_active: false });
+    }
+  }
+});
+
 test("código de barras: se asigna al escanear, el ingreso suma y la venta lo agrega", async ({ page, request }) => {
   // Sin cámara en el navegador de los E2E: el código va por el campo para
   // escribirlo (el mismo camino que una pistola lectora con el foco ahí) y por
