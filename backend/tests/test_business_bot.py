@@ -35,9 +35,9 @@ async def _rotiseria(db):
     db.add(Tenant(id=1, name="Rotisería", kind="business"))
     await db.flush()
     empanada = await products.create_product(
-        db, 1, name="Empanada de carne", kind="elaborado", sale_price=D(1500), track_stock=True,
+        db, 1, name="Empanada de carne", kind="elaborado", cost=D(1500), track_stock=True,
     )
-    coca = await products.create_product(db, 1, name="Coca-Cola", kind="reventa", sale_price=D(2500))
+    coca = await products.create_product(db, 1, name="Coca-Cola", kind="reventa", cost=D(2500))
     return empanada, coca
 
 
@@ -97,7 +97,7 @@ async def test_without_amount_or_price_it_asks_and_resumes(db):
 
 async def test_two_products_that_match_are_asked(db):
     empanada, _ = await _rotiseria(db)
-    pollo = await products.create_product(db, 1, name="Empanada de pollo", sale_price=D(1500))
+    pollo = await products.create_product(db, 1, name="Empanada de pollo", cost=D(1500))
     reply = await _say(db, "vendí 2 empanadas 3000")
     assert reply.startswith("¿Cuál es «Empanadas»?")
     assert "1. Empanada de carne" in reply and "2. Empanada de pollo" in reply and "3. Ninguno" in reply

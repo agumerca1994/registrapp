@@ -8,6 +8,8 @@ import { foldText, formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { usePaymentMethods } from "@/lib/payment-methods";
+import { fetchPrices, usePriceLists, type ProductPrice } from "@/lib/price-lists";
+import { PillSelect } from "@/components/ui/filters";
 import { ChargeSheet } from "@/components/sales/ChargeSheet";
 import ProductTour from "@/components/ProductTour";
 import { saleFormSteps } from "@/components/business/tours";
@@ -19,9 +21,9 @@ import {
   newSaleDraft, productByCode, validateSale, type Product, type Sale, type SaleDraft,
 } from "@/lib/sales";
 
-function priceText(p: Product): string {
-  return p.sale_price === null || p.sale_price === "" ? "" :
-    Number(p.sale_price).toLocaleString("es-AR", { maximumFractionDigits: 2 });
+function priceText(price: number | string | null | undefined): string {
+  return price === null || price === undefined || price === "" ? "" :
+    Number(price).toLocaleString("es-AR", { maximumFractionDigits: 2 });
 }
 
 /** Cuántos productos se sugieren en la fila de una venta. */
@@ -72,6 +74,47 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   useEffect(() => {
     api.get<number[]>("/sales/ranking").then(r => setRanking(r.data)).catch(() => {});
   }, []);
+  // La lista de precios: la predeterminada salvo que se elija otra. Los precios
+  // de la predeterminada ya vienen en cada producto (`sale_price`); los de otra
+  // se piden al elegirla.
+  const { lists } = usePriceLists();
+  const defaultList = lists.find(l => l.is_default) ?? null;
+  const listId = draft.price_list_id ?? defaultList?.id ?? null;
+  const [listPrices, setListPrices] = useState<Map<number, ProductPrice> | null>(null);
+  const usingOther = listId !== null && defaultList !== null && listId !== defaultList.id;
+  useEffect(() => {
+    if (!usingOther || listId === null) { setListPrices(null); return; }
+    let alive = true;
+    fetchPrices(listId).then(m => { if (alive) setListPrices(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [listId, usingOther]);
+  /** El precio del producto en la lista elegida; `undefined` si la lista lo deja afuera. */
+  const priceOf = (p: Product, map = listPrices, other = usingOther): number | string | null | undefined => {
+    if (!other) return p.sale_price;
+    const entry = map?.get(p.id);
+    if (!map) return p.sale_price;
+    return !entry || entry.source === "afuera" ? undefined : entry.price;
+  };
+  // Cambiar la lista vuelve a poner el precio de cada producto de la venta
+  // (el total, si se tocó a mano, queda como está).
+  const chooseList = async (id: number) => {
+    const other = defaultList !== null && id !== defaultList.id;
+    let map: Map<number, ProductPrice> | null = null;
+    if (other) {
+      try { map = await fetchPrices(id); } catch { setError("No se pudieron traer los precios de esa lista."); return; }
+    }
+    setListPrices(map);
+    setDraft(d => ({
+      ...d,
+      price_list_id: id,
+      lines: d.lines.map(l => {
+        const p = l.product_id ? products.find(x => x.id === l.product_id) : undefined;
+        const price = p ? priceOf(p, map, other) : undefined;
+        return p && price !== undefined ? { ...l, unit_price: priceText(price) } : l;
+      }),
+    }));
+  };
+
   // Lo último que se dibujó: el escáner suma de corrido y tiene que contar
   // sobre lo que ya sumó, no sobre lo que había al abrirlo.
   const draftRef = useRef(draft);
@@ -96,8 +139,8 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
           ? d.lines.map(l => (l === current ? { ...l, qty: l.qty + 1 } : l))
           : current ? d.lines
           : [...d.lines, byKg
-              ? { key, product_id: p.id, description: "", qty: 0, qtyText: "", unit_price: priceText(p) }
-              : { key, product_id: p.id, description: "", qty: 1, unit_price: priceText(p) }],
+              ? { key, product_id: p.id, description: "", qty: 0, qtyText: "", unit_price: priceText(priceOf(p)) }
+              : { key, product_id: p.id, description: "", qty: 1, unit_price: priceText(priceOf(p)) }],
       };
     });
   };
@@ -125,7 +168,11 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
 
   const total = chargedTotal(draft);
   const fromLines = linesTotal(draft);
-  const active = useMemo(() => products.filter(p => p.is_active), [products]);
+  // Lo que la lista elegida deja afuera no se ofrece.
+  const active = useMemo(
+    () => products.filter(p => p.is_active && (!usingOther || !listPrices || priceOf(p) !== undefined)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [products, usingOther, listPrices]);
   // Lo que más sale primero; lo que no se vendió en 60 días, por nombre.
   const ordered = useMemo(() => {
     const pos = new Map(ranking.map((id, i) => [id, i]));
@@ -208,6 +255,17 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
               )}
             </div>
 
+            {/* Con una sola lista no hay nada que elegir. */}
+            {lists.length > 1 && listId !== null && (
+              <div className="flex items-center gap-2 px-1" data-testid="sale-list">
+                <span className="shrink-0 text-sm text-muted-foreground">Lista</span>
+                <div className="min-w-0 flex-1 max-w-[260px]">
+                  <PillSelect value={String(listId)} onChange={v => chooseList(Number(v))}
+                    options={lists.map(l => ({ value: String(l.id), label: l.is_default ? `${l.name} (predeterminada)` : l.name }))} />
+                </div>
+              </div>
+            )}
+
             {active.length > 0 ? (
               // Alto fijo: un catálogo largo no puede empujar cómo se cobró fuera de la hoja.
               // Una sola fila que se desliza: un catálogo largo no empuja nada.
@@ -243,9 +301,12 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                     <button key={p.id} type="button" onClick={() => addProduct(p)}
                       className={`shrink-0 inline-flex items-center gap-1.5 min-h-[44px] rounded-full border px-3.5 py-1.5 text-sm font-medium whitespace-nowrap active:scale-[0.97] transition-transform duration-100 ${inSale ? "bg-accent border-[#CFC9E4]" : "bg-card border-border"}`}>
                       {p.name}
-                      {p.sale_price !== null && p.sale_price !== "" && (
-                        <span className="font-normal text-muted-foreground tabular-nums whitespace-nowrap">{formatARS(p.sale_price).replace(/,00$/, "")}</span>
-                      )}
+                      {(() => {
+                        const price = priceOf(p);
+                        return price !== null && price !== undefined && price !== "" && (
+                          <span className="font-normal text-muted-foreground tabular-nums whitespace-nowrap">{formatARS(price).replace(/,00$/, "")}</span>
+                        );
+                      })()}
                     </button>
                   );
                 })}

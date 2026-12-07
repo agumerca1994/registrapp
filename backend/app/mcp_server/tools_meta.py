@@ -97,6 +97,9 @@ async def get_taxonomy() -> dict[str, Any]:
         )).scalars().all() if kind == TENANT_KIND_BUSINESS else []
 
     business = kind == TENANT_KIND_BUSINESS
+    if business:
+        from app.services.business import price_lists
+        await price_lists.attach_prices(db, tid, list(products))
     methods = await biz_methods.list_methods(db, tid) if business else []
     extra = {
         "payment_methods": [
@@ -109,7 +112,7 @@ async def get_taxonomy() -> dict[str, Any]:
         ],
         "products": [
             {"id": p.id, "name": p.name, "kind": p.kind, "unit": p.unit,
-             "sale_price": f(p.sale_price), "track_stock": p.track_stock}
+             "cost": f(p.cost), "sale_price": f(p.sale_price), "track_stock": p.track_stock}
             for p in products
         ],
         "rules": BUSINESS_RULES,

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import ProductCreate, ProductOut, ProductUpdate
-from app.services.business import product_photos, products as products_service
+from app.services.business import price_lists, product_photos, products as products_service
 
 # El catálogo lo ve cualquiera del negocio (hace falta para cargar una venta);
 # lo arman y lo cambian el dueño y los socios.
@@ -17,7 +17,8 @@ async def list_products(
     actor: Actor = Depends(get_staff_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await products_service.list_products(db, actor.user.tenant_id, include_inactive=include_inactive)
+    products = await products_service.list_products(db, actor.user.tenant_id, include_inactive=include_inactive)
+    return await price_lists.attach_prices(db, actor.user.tenant_id, products)
 
 
 @router.post("", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
@@ -27,6 +28,7 @@ async def create_product(
     db: AsyncSession = Depends(get_db),
 ):
     product = await products_service.create_product(db, actor.user.tenant_id, **body.model_dump())
+    await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product
 
@@ -41,6 +43,7 @@ async def update_product(
     tenant_id = actor.user.tenant_id
     product = await products_service.assert_owns_product(db, tenant_id, product_id)
     await products_service.update_product(db, product, tenant_id, body.model_dump(exclude_unset=True))
+    await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product
 
@@ -80,6 +83,7 @@ async def put_product_photo(
 ):
     product = await products_service.assert_owns_product(db, actor.user.tenant_id, product_id)
     await product_photos.set_photo(db, product, await _read_photo(file))
+    await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product
 
@@ -92,5 +96,6 @@ async def delete_product_photo(
 ):
     product = await products_service.assert_owns_product(db, actor.user.tenant_id, product_id)
     await product_photos.delete_photo(db, product)
+    await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product

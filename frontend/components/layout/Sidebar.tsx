@@ -13,11 +13,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 import { cn, formatUSD } from "@/lib/utils";
-import {
-  LayoutDashboard, TrendingDown, BarChart3, ArrowDownUp, Plus,
-  Landmark, Target, TrendingUp, Settings, MoreHorizontal, Users2, CreditCard, CalendarDays,
-  ArrowLeftRight, Contact, ShoppingBag, Package,
-} from "lucide-react";
+import { ArrowDownUp, ArrowLeftRight, BarChart3, CalendarDays, Contact, CreditCard, Landmark, LayoutDashboard, MoreHorizontal, Package, Plus, Settings, ShoppingBag, Tag, Target, TrendingDown, TrendingUp, Users2 } from "lucide-react";
 import { isBusiness, isEmployee } from "@/lib/account";
 import { AddSheet } from "@/components/layout/AddSheet";
 import { GoogleAvatar } from "@/components/account/GoogleAvatar";
@@ -63,6 +59,7 @@ const BUSINESS_NAV: NavItem[] = [
   { href: "/ventas", label: "Ventas", icon: ShoppingBag },
   { href: "/expenses", label: "Egresos", icon: TrendingDown },
   { href: "/productos", label: "Productos", icon: Package },
+  { href: "/precios", label: "Precios", icon: Tag },
   { href: "/proveedores", label: "Proveedores y empleados", short: "Proveedores", icon: Contact },
   { href: "/tarjetas", label: "Tarjetas", icon: CreditCard },
   { href: "/calendario", label: "Calendario de pagos", icon: CalendarDays },
@@ -197,6 +194,7 @@ const MORE_HINTS: Record<string, string> = {
   "/macro": "Dólar e inflación",
   "/settings": "Cuenta y avisos",
   "/proveedores": "A quién le pagás",
+  "/precios": "Listas y márgenes",
   "/tarjetas": "Resúmenes y cuotas",
   "/expenses": "Lo que pagaste",
 };

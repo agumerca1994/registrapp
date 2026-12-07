@@ -58,7 +58,10 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
     }
   };
 
-  const price = product.sale_price !== null && product.sale_price !== "" ? formatARS(product.sale_price).replace(/,00$/, "") : "Sin precio";
+  const money = (v: number | string | null) => (v !== null && v !== "" ? formatARS(v).replace(/,00$/, "") : null);
+  // El precio es el de la lista predeterminada; el costo, lo que se cargó.
+  const price = money(product.sale_price) ?? "Sin precio";
+  const cost = money(product.cost);
   const onHand = level ? Number(level.on_hand) : 0;
   const elaborado = product.kind === "elaborado";
   const photo = usePhotoUrl(product);
@@ -95,6 +98,7 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
               <Dialog.Title className="text-[22px] font-semibold leading-snug tracking-[-0.02em] text-foreground">{product.name}</Dialog.Title>
               <p className="mt-0.5 text-sm text-[#4A4658]">
                 {PRODUCT_KIND_LABELS[product.kind]}, por {UNIT_LABELS[product.unit].toLowerCase()} · <span className="tabular-nums">{price}</span>
+                {cost && <span className="text-muted-foreground"> · costo <span className="tabular-nums">{cost}</span></span>}
               </p>
               {product.barcode && <p className="mt-0.5 font-marca text-xs text-muted-foreground break-all">Código {product.barcode}</p>}
             </div>

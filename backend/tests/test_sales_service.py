@@ -143,8 +143,8 @@ async def test_the_sales_income_is_read_only_by_hand(db):
 
 
 async def test_analytics_follow_the_close_rule(db):
-    empanada = await products.create_product(db, 1, name="Empanada", sale_price=Decimal("1500"))
-    coca = await products.create_product(db, 1, name="Coca-Cola 1,5 L", kind="reventa", sale_price=Decimal("3000"))
+    empanada = await products.create_product(db, 1, name="Empanada", cost=Decimal("1500"))
+    coca = await products.create_product(db, 1, name="Coca-Cola 1,5 L", kind="reventa", cost=Decimal("3000"))
     assert coca.track_stock and not empanada.track_stock
 
     await ticket(db, lines=[SaleLineIn(product_id=empanada.id, qty=Decimal(3), unit_price=Decimal("1500")),
