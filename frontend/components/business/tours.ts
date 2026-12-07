@@ -57,6 +57,7 @@ export const productsIntroSteps = ({ canEdit }: { canEdit: boolean }): Step[] =>
   step("products-list", "Lo que hay", "Cuánto queda de lo que lleva stock, y el precio de lista. En rojo, lo que quedó en negativo."),
   step("products-menu", "Mover el stock", "Con los tres puntitos cargás producción, contás lo que queda, anotás merma o ves los movimientos."),
   step("products-produce", "Cargar producción", "Suma lo que salió de la cocina, sin buscar el producto en la lista."),
+  step("products-scan", "Escanear", "Con la cámara leés el código del envase y cargás lo que entró. Si es un código nuevo, creás el producto ahí mismo."),
   ...(canEdit ? [step("products-add", "Nuevo producto", "Lo que cargues acá se vende con un toque desde Ventas.")] : []),
 ];
 

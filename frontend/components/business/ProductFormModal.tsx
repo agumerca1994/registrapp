@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
+import { cleanCode } from "@/lib/barcode";
 import { getErrorMessage, parseAmount } from "@/lib/utils";
 import ProductTour from "@/components/ProductTour";
 import { PRODUCT_FORM_STEPS } from "@/components/business/tours";
 import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
 import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
+import { BarcodeScanner } from "@/components/business/BarcodeScanner";
 import type { Product } from "@/lib/sales";
 
 type Kind = Product["kind"];
@@ -24,14 +27,19 @@ export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "P
  * precio es el de lista: lo que propone una venta, que después se puede cobrar
  * distinto. Archivar no borra nada: las ventas viejas lo siguen nombrando.
  */
-export function ProductFormModal({ product, onSaved, onClose }: {
+export function ProductFormModal({ product, initialBarcode, onSaved, onClose }: {
   product?: Product;
+  /** Un código recién escaneado que no era de ningún producto. */
+  initialBarcode?: string;
   onSaved: (p: Product) => void | Promise<void>;
   onClose: () => void;
 }) {
   const editing = !!product;
   const [name, setName] = useState(product?.name ?? "");
-  const [kind, setKind] = useState<Kind>(product?.kind ?? "elaborado");
+  // Lo que trae código de barras casi siempre se compra hecho.
+  const [kind, setKind] = useState<Kind>(product?.kind ?? (initialBarcode ? "reventa" : "elaborado"));
+  const [barcode, setBarcode] = useState(product?.barcode ?? initialBarcode ?? "");
+  const [scanning, setScanning] = useState(false);
   const [unit, setUnit] = useState<Unit>(product?.unit ?? "unidad");
   const [price, setPrice] = useState(
     product?.sale_price !== null && product?.sale_price !== undefined && product?.sale_price !== ""
@@ -46,6 +54,7 @@ export function ProductFormModal({ product, onSaved, onClose }: {
     const body = patch ?? {
       name: name.trim(), kind, unit,
       sale_price: price.trim() ? parseAmount(price) : null,
+      barcode: cleanCode(barcode) || null,
     };
     try {
       const { data } = editing
@@ -92,6 +101,19 @@ export function ProductFormModal({ product, onSaved, onClose }: {
               </p>
             </div>
             <div>
+              <FieldLabel hint="(opcional)">Código de barras</FieldLabel>
+              <div className="relative">
+                <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código de barras"
+                  autoCapitalize="off" autoCorrect="off" spellCheck={false}
+                  placeholder="El del envase, o uno tuyo"
+                  value={barcode} onChange={e => setBarcode(e.target.value)} />
+                <button type="button" onClick={() => setScanning(true)} aria-label="Escanear el código"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 mt-0.5 w-11 h-11 rounded-full text-[#3B2FB3] flex items-center justify-center active:bg-ink/[0.06]">
+                  <ScanBarcode className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div>
               <FieldLabel>Se vende por</FieldLabel>
               <SegmentedToggle<Unit>
                 className="mt-1"
@@ -113,6 +135,12 @@ export function ProductFormModal({ product, onSaved, onClose }: {
             label={editing ? "Guardar" : "Crear"} />
         </form>
       </FormSheet>
+      {/* Hermano de la hoja, no adentro: ver BarcodeScanner. */}
+      {scanning && (
+        <BarcodeScanner stacked title="Escaneá el código" hint="El del envase del producto."
+          onClose={() => setScanning(false)}
+          onCode={code => { setBarcode(code); setScanning(false); }} />
+      )}
     </>
   );
 }

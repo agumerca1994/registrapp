@@ -234,3 +234,60 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
     await a.patch(`/products/${product.id}`, { is_active: false });
   }
 });
+
+test("código de barras: se asigna al escanear, el ingreso suma y la venta lo agrega", async ({ page, request }) => {
+  // Sin cámara en el navegador de los E2E: el código va por el campo para
+  // escribirlo (el mismo camino que una pistola lectora con el foco ahí) y por
+  // teclas rápidas sin foco, que es la pistola lectora en la venta.
+  const stamp = Date.now();
+  const code = `E2E${stamp}`;
+  const name = `E2E Gaseosa ${stamp}`;
+  await page.goto("/productos");
+  const a = api(request, await tokenOf(page));
+  const product = await a.post("/products", { name, kind: "reventa", sale_price: 2500 });
+  const scannerInput = () => page.getByRole("textbox", { name: "Código", exact: true });
+  try {
+    // 1. Un código desconocido se le pone a un producto que ya existe.
+    await page.reload();
+    await page.getByRole("button", { name: "Escanear un código" }).click();
+    await scannerInput().fill(code);
+    await page.getByRole("button", { name: "Buscar" }).click();
+    await expect(page.getByRole("dialog", { name: "Código nuevo" })).toBeVisible();
+    await page.getByRole("combobox").click();
+    await page.getByRole("option", { name }).click();
+    await page.getByRole("button", { name: "Asignar" }).click();
+
+    // 2. Abre el ingreso de ese producto; al guardarlo vuelve la cámara.
+    await expect(page.getByRole("dialog", { name: "Ingreso de mercadería" })).toBeVisible();
+    await page.getByLabel("Cuántas entraron").fill("12");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await expect(page.getByText(`Ingreso cargado: ${name}`)).toBeVisible();
+    await page.getByRole("button", { name: "Listo" }).click();
+    await expect(page.getByTestId("product-row").filter({ hasText: name })).toContainText("Hay 12");
+    const saved: { barcode: string | null } = (await a.get("/products")).find((p: { id: number }) => p.id === product.id);
+    expect(saved.barcode).toBe(code);
+
+    // 3. En la venta: con el escáner y con la pistola lectora.
+    await page.goto("/ventas?nueva=1");
+    await page.getByRole("button", { name: "Escanear", exact: true }).click();
+    await scannerInput().fill(code);
+    await page.getByRole("button", { name: "Buscar" }).click();
+    await expect(page.getByText(`${name} agregado`)).toBeVisible();
+    await scannerInput().fill("NO-EXISTE");
+    await page.getByRole("button", { name: "Buscar" }).click();
+    await expect(page.getByText("El código NO-EXISTE no está en tus productos")).toBeVisible();
+    await page.getByRole("button", { name: "Listo" }).click();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.type(code, { delay: 5 });
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("sale-line").filter({ hasText: name })).toContainText("2");
+    await expect(page.getByRole("button", { name: "Cobrar $ 5.000" })).toBeVisible();
+    await page.getByRole("button", { name: "Cancelar" }).click();
+  } finally {
+    const moves: { id: number; sale_id: number | null; expense_entry_id: number | null }[] =
+      await a.get(`/stock/movements?product_id=${product.id}`);
+    for (const m of moves.filter(x => !x.sale_id && !x.expense_entry_id)) await a.del(`/stock/movements/${m.id}`);
+    // Archivado y sin código: el código queda libre y el producto no se borra nunca.
+    await a.patch(`/products/${product.id}`, { is_active: false, barcode: null });
+  }
+});

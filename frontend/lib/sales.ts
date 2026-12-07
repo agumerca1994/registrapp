@@ -33,7 +33,14 @@ export interface Product {
   sale_price: number | string | null;
   track_stock: boolean;
   min_stock: number | string | null;
+  /** El código de barras o QR que lee el escáner (único en el negocio). */
+  barcode: string | null;
   is_active: boolean;
+}
+
+/** El producto con ese código, archivado o no. */
+export function productByCode(products: Product[], code: string): Product | undefined {
+  return products.find(p => p.barcode === code);
 }
 
 export interface SaleLine {
