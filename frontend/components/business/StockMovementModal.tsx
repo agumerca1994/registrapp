@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import api from "@/lib/api";
 import { getErrorMessage, parseAmount } from "@/lib/utils";
 import { DateField, FIELD, FieldLabel, FormGrid, SelectField } from "@/components/ui/form";
@@ -92,13 +92,13 @@ export function StockMovementModal({ action, products, productId, onSaved, onClo
           </FormGrid>
           {entersStock && showExpiry && (
             <div>
-              <FieldLabel>Fecha de vencimiento</FieldLabel>
+              <OptionalLabel label="Fecha de vencimiento" onRemove={() => { setShowExpiry(false); setExpires(""); }} />
               <DateField value={expires} onChange={setExpires} />
             </div>
           )}
           {action !== "conteo" && showNotes && (
             <div>
-              <FieldLabel>Nota</FieldLabel>
+              <OptionalLabel label="Nota" onRemove={() => { setShowNotes(false); setNotes(""); }} />
               <input className={FIELD} maxLength={255} aria-label="Nota" autoFocus value={notes} onChange={e => setNotes(e.target.value)}
                 placeholder={action === "merma" ? "Se quemaron en el horno" : ""} />
             </div>
@@ -124,5 +124,18 @@ export function StockMovementModal({ action, products, productId, onSaved, onClo
         <FormSheetActions onCancel={onClose} saving={saving} label="Guardar" />
       </form>
     </FormSheet>
+  );
+}
+
+/** El rótulo de un campo que se agregó con "+": con su X para sacarlo sin cancelar todo. */
+function OptionalLabel({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <FieldLabel>{label}</FieldLabel>
+      <button type="button" onClick={onRemove} aria-label={`Quitar ${label.toLowerCase()}`}
+        className="-my-2 inline-flex items-center gap-1 min-h-[36px] px-1.5 text-sm font-semibold text-muted-foreground">
+        <X className="w-3.5 h-3.5" /> Quitar
+      </button>
+    </div>
   );
 }
