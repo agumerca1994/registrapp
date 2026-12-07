@@ -26,8 +26,12 @@ function BigAmount({ text, positive }: { text: string; positive: boolean }) {
  * La ficha de un movimiento, en Egresos y en Ingresos: primero cuánto y qué, y
  * después sólo lo que agrega algo. La misma hoja de vidrio del + y de "Más".
  */
-export function EntrySheet({ date, title, badge, amount, positive = false, onClose, children, footer }: {
+export function EntrySheet({ date, time, chips, title, badge, amount, positive = false, onClose, children, footer }: {
   date: string;
+  /** La hora, al lado de la fecha (una venta). */
+  time?: string;
+  /** Chips en la línea de la fecha, a la derecha (cómo se cobró una venta). */
+  chips?: React.ReactNode;
   title: string;
   /** Lo que clasifica al movimiento: su categoría, o el tipo de la fuente. */
   badge?: { label: string; color?: string | null };
@@ -63,9 +67,13 @@ export function EntrySheet({ date, title, badge, amount, positive = false, onClo
             </Dialog.Close>
 
             <div className="px-1.5 pb-3.5 sm:pt-2">
-              <p className="font-marca text-xs text-muted-foreground pr-12">
-                {format(parseISO(date), "EEE d MMM yyyy", { locale: es }).replace(/\./g, "")}
-              </p>
+              <div className="pr-12 min-h-[24px] flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="shrink-0 font-marca text-xs text-muted-foreground">
+                  {format(parseISO(date), "EEE d MMM yyyy", { locale: es }).replace(/\./g, "")}
+                  {time && <span className="tabular-nums"> · {time}</span>}
+                </p>
+                {chips && <div className="ml-auto flex flex-wrap justify-end gap-1">{chips}</div>}
+              </div>
               <div className="mt-2.5"><BigAmount text={amount} positive={positive} /></div>
               <Dialog.Title className="mt-1.5 text-[19px] font-semibold leading-snug tracking-[-0.01em] text-foreground">{title}</Dialog.Title>
               {showBadge && (

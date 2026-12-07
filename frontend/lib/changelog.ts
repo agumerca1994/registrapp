@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.9.1",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: las ventas vuelven a verse como una lista. Tocar una abre su detalle, también desde Inicio, donde antes te devolvía a la misma pantalla.",
+      "Negocio: en el detalle de una venta, la fecha y la hora van arriba con cómo te pagaron a la derecha, y abajo la lista de productos con su precio.",
+    ],
+  },
+  {
     version: "1.9.0",
     date: "2026-12-07",
     notes: [
