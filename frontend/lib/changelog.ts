@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.3.1",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: en una venta, escanear un producto cierra la cámara y lo deja cargado. Para sumar otro, tocá \"Escanear\" de nuevo.",
+    ],
+  },
+  {
     version: "1.3.0",
     date: "2026-12-07",
     notes: [
