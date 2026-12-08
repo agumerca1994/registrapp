@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import (
-    CatalogShareIn, PriceListIn, PriceListItemIn, PriceListOut, PriceListUpdate, ProductPriceOut,
+    CatalogShareIn, PriceListExcludedIn, PriceListIn, PriceListItemIn, PriceListOut, PriceListUpdate, ProductPriceOut,
 )
 from app.services.business import catalog
 from app.services.business import price_lists as service
@@ -57,8 +57,27 @@ async def list_prices(
     db: AsyncSession = Depends(get_db),
 ):
     """Cada producto activo en esta lista, con su precio y de dónde sale."""
-    tenant_id = actor.user.tenant_id
-    pl = await service.assert_owns_list(db, tenant_id, list_id)
+    pl = await service.assert_owns_list(db, actor.user.tenant_id, list_id)
+    return await _prices_out(db, pl)
+
+
+@router.put("/{list_id}/excluded", response_model=list[ProductPriceOut])
+async def set_excluded(
+    list_id: int,
+    body: PriceListExcludedIn,
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Elige de una vez qué productos quedan afuera de la lista."""
+    pl = await service.assert_owns_list(db, actor.user.tenant_id, list_id)
+    await service.set_excluded(db, pl, set(body.product_ids))
+    out = await _prices_out(db, pl)
+    await db.commit()
+    return out
+
+
+async def _prices_out(db: AsyncSession, pl) -> list[ProductPriceOut]:
+    tenant_id = pl.tenant_id
     products = await products_service.list_products(db, tenant_id)
     prices = await service.prices_for(db, tenant_id, products, pl)
     items = await service.items_of(db, pl)

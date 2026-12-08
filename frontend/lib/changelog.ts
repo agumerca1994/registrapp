@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.17.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: en cada lista de precios, \"Elegir qué productos van\" te deja tildar los que se venden en esa lista y destildar los que quedan afuera, todos de una vez. Lo que queda afuera tampoco aparece en su catálogo.",
+      "Negocio: si sacás de una lista un producto con precio fijo y después lo volvés a poner, vuelve con ese precio.",
+    ],
+  },
+  {
     version: "1.16.1",
     date: "2026-12-08",
     notes: [
