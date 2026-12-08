@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.11.1",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: en el formulario del producto, los precios de cada lista se ven tocando \"Ver los precios de venta\", en vez de todos en una línea debajo del costo.",
+    ],
+  },
+  {
     version: "1.11.0",
     date: "2026-12-07",
     notes: [
