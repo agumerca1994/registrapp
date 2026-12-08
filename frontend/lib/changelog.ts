@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.11.2",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: el formulario del producto va en otro orden: primero la foto y el nombre, después si es elaborado o reventa y cómo se vende, y al final el costo y el código.",
+    ],
+  },
+  {
     version: "1.11.1",
     date: "2026-12-07",
     notes: [
