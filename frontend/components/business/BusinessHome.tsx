@@ -23,8 +23,7 @@ import { BreakdownStrip } from "@/components/movimientos/BreakdownStrip";
 import ProductTour from "@/components/ProductTour";
 import { homeIntroSteps } from "@/components/business/tours";
 import { BlockFigure, LoadError, SECTION_TITLE } from "@/components/business/ui";
-import { GLASS, GlassEye, HOME_BLOCK, HOME_BLOCK_TOP } from "@/components/ui/glass";
-import { ClosePanel } from "@/components/sales/ClosePanel";
+import { GlassEye, HOME_BLOCK, HOME_BLOCK_TOP } from "@/components/ui/glass";
 import { SaleRow } from "@/components/sales/SaleRow";
 import { SaleSheet } from "@/components/sales/SaleSheet";
 import SaleFormModal from "@/components/sales/SaleFormModal";
@@ -72,16 +71,6 @@ const CUSTOM_COLORS = ["#ec4899", "#14b8a6", "#f97316", "#84cc16", "#06b6d4"];
 // El signo va pegado al monto, nunca al rótulo (regla de summary-card).
 const signedARS = (n: number) => (n < 0 ? `−${formatARS(-n)}` : formatARS(n));
 
-/** "Efectivo $ 38.000 y Mercado Pago $ 22.800": lo que más entró, sin que la línea crezca con los medios. */
-function methodsLine(day: DaySummary, labelOf: (key: string) => string): string {
-  const rows = day.by_method
-    .map(m => ({ label: labelOf(m.method), amount: Number(m.counted ?? m.ticketed) }))
-    .filter(m => m.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
-  const shown = rows.slice(0, 2).map(m => `${m.label} ${formatARSRound(m.amount)}`);
-  return rows.length > 2 ? `${shown.join(", ")} y ${rows.length - 2} más.` : `${shown.join(" y ")}.`;
-}
-
 function Shortcuts() {
   const items = [
     { href: "/productos?produccion=1", label: "Producción", icon: ChefHat },
@@ -90,7 +79,7 @@ function Shortcuts() {
     { href: "/calendario", label: "Calendario", icon: CalendarDays },
   ];
   return (
-    <nav aria-label="Accesos rápidos" data-tour="home-shortcuts" className="mt-3.5 grid grid-cols-4 gap-1.5">
+    <nav aria-label="Accesos rápidos" data-tour="home-shortcuts" className="mt-5 grid grid-cols-4 gap-1.5">
       {items.map(({ href, label, icon: Icon }) => (
         <Link key={href} href={href} className="flex flex-col items-center gap-[7px] text-[13px] font-medium active:scale-[0.97] transition-transform duration-100">
           <span className="w-[54px] h-[54px] rounded-full bg-white/15 border border-white/25 flex items-center justify-center">
@@ -268,7 +257,6 @@ function MonthBreakdowns({ data, monthLabel }: { data: BusinessSummary; monthLab
 export default function BusinessHome() {
   const router = useRouter();
   useAmountsHidden();  // repinta la pantalla al ocultar/mostrar montos
-  const { labelOf } = usePaymentMethods();
   const { appUser } = useAuth();
   const now = new Date();
   const today = businessToday();
@@ -337,42 +325,32 @@ export default function BusinessHome() {
           <GlassEye />
         </header>
 
-        <div className="lg:grid lg:grid-cols-2 lg:gap-10 lg:items-end">
-          <div className="px-1.5 pt-4" data-tour="home-today">
-            {dayState === "failed" ? (
-              <>
-                <p className="text-[22px] font-medium leading-tight tracking-[-0.025em]">No pudimos traer las ventas de hoy.</p>
-                <button onClick={loadDay} className="mt-3 h-11 px-5 rounded-full bg-white text-[#2A2178] font-semibold text-[15px]">Probar de nuevo</button>
-              </>
-            ) : !day ? (
-              <div className="animate-pulse" aria-busy="true">
-                <div className="h-4 w-32 rounded-full bg-white/20" />
-                <div className="mt-2.5 h-12 w-56 rounded-2xl bg-white/20" />
-                <span className="sr-only">Cargando las ventas de hoy</span>
-              </div>
-            ) : dayHasAny ? (
-              <>
-                <p className="text-[16.5px] font-medium">{day.close ? "Contaste hoy" : "Vendiste hoy"}</p>
-                <BlockFigure amount={Number(day.total)} className="mt-0.5 text-[clamp(2.75rem,14.5vw,3.625rem)]" />
-                <p className="mt-1 text-[15px] leading-snug">{methodsLine(day, labelOf)}</p>
-              </>
-            ) : (
-              <>
-                <p className="text-[32px] font-medium leading-[1.08] tracking-[-0.035em]">Todavía no vendiste hoy.</p>
-                <p className="mt-1.5 text-[15.5px] leading-snug">Cargá la primera, o mandale al bot “vendí 3 empanadas a 4500”.</p>
-                <Link href="/ventas?nueva=1" className="mt-3 inline-flex items-center justify-center h-11 px-5 rounded-full bg-white text-[#2A2178] font-semibold text-[15px] active:scale-[0.97] transition-transform duration-100">
-                  Cargar una venta
-                </Link>
-              </>
-            )}
-          </div>
-          {day && (
-            <div className="mt-3.5 lg:mt-0">
-              <ClosePanel summary={day} href="/ventas?cerrar=1" data-tour="home-close" />
+        {/* Una sola cifra: lo vendido hoy. Cómo se cobró está en el mes, más abajo, y
+            el cierre en Ventas: en el bloque se leían como tres cosas a la vez. */}
+        <div className="px-1.5 pt-4" data-tour="home-today">
+          <p className="text-[16.5px] font-medium">Vendido hoy</p>
+          {dayState === "failed" ? (
+            <p className="mt-1 text-[15px] leading-snug">
+              No pudimos traerlo. <button onClick={loadDay} className="font-semibold underline">Probar de nuevo</button>
+            </p>
+          ) : !day ? (
+            <div className="animate-pulse" aria-busy="true">
+              <div className="mt-1.5 h-12 w-56 rounded-2xl bg-white/20" />
+              <span className="sr-only">Cargando las ventas de hoy</span>
             </div>
+          ) : dayHasAny ? (
+            <>
+              <BlockFigure amount={Number(day.total)} className="mt-0.5 text-[clamp(2.75rem,14.5vw,3.625rem)]" />
+              {day.tickets.length > 0 && (
+                <p className="mt-1 text-[15px] text-white/85 tabular-nums">
+                  {day.tickets.length === 1 ? "En 1 venta" : `En ${day.tickets.length} ventas`}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="mt-1 text-[clamp(2rem,10vw,2.5rem)] font-medium leading-[1.08] tracking-[-0.035em] text-white/75">Todavía nada</p>
           )}
         </div>
-        {!day && dayState === "loading" && <div className={`mt-3.5 h-[74px] ${GLASS} animate-pulse`} />}
         <Shortcuts />
       </section>
 

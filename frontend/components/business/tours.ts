@@ -32,7 +32,6 @@ const addStep = (fab: string, title: string, content: string): Step => ({
 
 export const homeIntroSteps = ({ hasStock }: { hasStock: boolean }): Step[] => [
   step("home-today", "Lo de hoy", "Lo que vendiste en el día. Hasta las 5 de la mañana sigue contando como el día anterior."),
-  step("home-close", "El cierre", "Al terminar, contá la caja. El día pasa a sumar lo contado, y ves si faltó o sobró algo."),
   ...(hasStock ? [step("home-stock", "Para resolver", "Lo que quedó en negativo o llegó al mínimo. Una venta nunca se frena por falta de stock: te avisamos acá.")] : []),
   step("home-shortcuts", "A un toque", "Lo que más se usa después de vender, sin pasar por el menú."),
   step("home-result", "El resultado del mes", "Ventas menos egresos, por la fecha en que sale la plata. En Ver detalle está la cuenta."),
