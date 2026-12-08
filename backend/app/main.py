@@ -95,6 +95,18 @@ async def _daily_activation_nudge():
         logger.error(f"Activation nudge failed: {e}")
 
 
+async def _daily_customer_due_push():
+    # Sin disparo al arrancar: un deploy repetiría el aviso del día.
+    from app.core.database import AsyncSessionLocal
+    from app.services.business.due_push import send_due_today
+    try:
+        async with AsyncSessionLocal() as db:
+            sent = await send_due_today(db)
+        logger.info(f"Customer due push: {sent} business(es) notified")
+    except Exception as e:
+        logger.error(f"Customer due push failed: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging()
@@ -115,6 +127,8 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(_daily_wa_purge, "cron", hour=9, minute=4)
     # 15:00 UTC = 12:00 en la Argentina: un horario en el que se puede escribir.
     scheduler.add_job(_daily_activation_nudge, "cron", hour=15, minute=0)
+    # 12:00 UTC = 9:00 en la Argentina: a la hora de abrir el negocio.
+    scheduler.add_job(_daily_customer_due_push, "cron", hour=12, minute=0)
     scheduler.start()
 
     if settings.MCP_ENABLED:
