@@ -26,6 +26,8 @@ PUBLIC_ROUTES = {
     ("POST", "/webhook/whatsapp"),               # secreto compartido de Evolution
     ("POST", "/auth/wa-link"),                   # canjea el token de un solo uso del bot
     ("GET", "/shared-expenses/invite/{token}"),  # la abre quien todavía no tiene cuenta
+    ("GET", "/catalog/{token}"),                 # el catálogo de un negocio: lo abre su cliente
+    ("GET", "/catalog/{token}/photos/{product_id}"),
     # El OAuth del conector MCP: ahí el protocolo es la autenticación.
     ("GET", "/.well-known/oauth-protected-resource"),
     ("GET", "/.well-known/oauth-protected-resource/mcp"),

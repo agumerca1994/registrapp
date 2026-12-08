@@ -165,6 +165,10 @@ export default function PrivacidadPage() {
             Compartir el código es darle acceso a todo.</>,
           <><strong>En un negocio,</strong> el dueño y los socios ven todo. Los empleados ven y cargan ventas y
             stock, y no ven los números del negocio ni los datos de los demás miembros.</>,
+          <><strong>Si compartís una lista de precios como catálogo,</strong> cualquiera que tenga el link ve el
+            nombre del negocio y los productos de esa lista con su foto y su precio, y el pedido que arma le llega
+            al WhatsApp que pusiste. El costo y el stock no se muestran. Cambiar el link o dejar de compartirlo
+            hace que el anterior deje de andar.</>,
           <><strong>Cuando compartís un gasto,</strong> cada participante ve el gasto, el total, su parte y los
             nombres de los demás participantes.</>,
           <><strong>Tu alias</strong> permite que otras personas te encuentren para compartirte un gasto. También

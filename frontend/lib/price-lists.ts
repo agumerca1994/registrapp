@@ -17,6 +17,10 @@ export interface PriceList {
   rounding: number;
   is_default: boolean;
   is_active: boolean;
+  /** El link público del catálogo (null = no se comparte). Ver CatalogCard. */
+  catalog_token?: string | null;
+  /** A qué WhatsApp llegan los pedidos del catálogo (+dígitos). */
+  catalog_phone?: string | null;
 }
 
 export interface ProductPrice {

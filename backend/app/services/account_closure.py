@@ -221,6 +221,9 @@ async def _shred_tenant(db: AsyncSession, shred: _Shredder, tenant: Tenant, user
     await db.execute(delete(CaptureRule).where(CaptureRule.tenant_id == tenant.id))
     # Las fotos de los productos: una imagen no se seudonimiza como un texto.
     await product_photos.delete_tenant_photos(db, tenant.id)
+    # Los catálogos dejan de estar en internet, y el teléfono de los pedidos se va.
+    await db.execute(update(PriceList).where(PriceList.tenant_id == tenant.id)
+                     .values(catalog_token=None, catalog_phone=None))
     await db.execute(delete(AppLog).where(AppLog.tenant_id == tenant.id))
     await db.execute(delete(McpToken).where(McpToken.tenant_id == tenant.id))
     await db.execute(delete(McpAuthCode).where(McpAuthCode.tenant_id == tenant.id))

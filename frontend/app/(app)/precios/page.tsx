@@ -102,7 +102,9 @@ export default function PreciosPage() {
       className="w-full min-h-[64px] py-2 flex items-center gap-3 text-left border-b border-border last:border-b-0 active:bg-ink/[0.03]">
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-[15.5px] text-foreground truncate">{l.name}</p>
-        <p className="text-sm text-muted-foreground truncate">{markupLabel(l)}</p>
+        <p className="text-sm text-muted-foreground truncate">
+          {markupLabel(l)}{l.catalog_token ? " · con catálogo" : ""}
+        </p>
       </div>
       {l.is_default && <Chip tone="violet" className="shrink-0">Predeterminada</Chip>}
       <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" />

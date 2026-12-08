@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.13.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: cada lista de precios se puede compartir como catálogo. Es un link con tus productos, sus fotos y los precios de esa lista, donde tus clientes arman el pedido y te lo mandan por WhatsApp.",
+      "Negocio: \"Copiar mensaje\" arma el texto con los productos, sus precios y el link, listo para pegar en un chat o en una lista de difusión de tu WhatsApp.",
+      "Negocio: el tope de 20 listas de precios cuenta sólo las activas.",
+    ],
+  },
+  {
     version: "1.12.0",
     date: "2026-12-07",
     notes: [
