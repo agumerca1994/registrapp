@@ -26,6 +26,8 @@ test("negocio: Inicio y navegación son los del negocio", async ({ page }) => {
 });
 
 test("negocio: las pantallas del hogar llevan a Inicio", async ({ page }) => {
+  // Nueve cargas completas contra el servidor de desarrollo pasan los 30 s por defecto.
+  test.setTimeout(90_000);
   for (const route of ["/income", "/divisas", "/shared", "/mortgage", "/creditos", "/ahorro", "/objetivos", "/inversiones", "/macro"]) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/dashboard$/);

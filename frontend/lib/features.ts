@@ -46,4 +46,13 @@ export const features = {
    * la opción o el backend la rechaza con 403.
    */
   businessSignup: on(process.env.NEXT_PUBLIC_FEATURE_BUSINESS_SIGNUP),
+
+  /**
+   * Tarjetas de crédito en un negocio. Apagado (desde 2026-12-08, decisión del
+   * usuario: a un comercio no le sirve), un negocio no ve Tarjetas en la
+   * navegación ni en el +, y el formulario de egresos no ofrece pagar con
+   * tarjeta. Sólo esconde la oferta: lo cargado sigue en Egresos y su "Ver en
+   * resumen" abre la tarjeta igual. Un hogar no cambia.
+   */
+  businessCards: on(process.env.NEXT_PUBLIC_FEATURE_BUSINESS_CARDS),
 } as const;
