@@ -170,6 +170,7 @@ Un negocio es un tenant con `tenants.kind = 'business'` (`'household'` por defec
   - El analytics del negocio (`sales_by_method`, `sales_by_day`) aplica la misma regla del cierre. `top_products` sale sólo de tickets y se ordena por lo facturado.
   - `GET /internal/sales-consistency?tenant_id=&repair=` compara cada día contra un recálculo y lo rehace con la misma función.
   - El día de negocio es `clock.business_today()` en el backend y `businessToday()` en `lib/sales.ts`: Argentina, con corte a las 05:00.
+  - **El bloque violeta de Inicio de un negocio dice una sola cosa** (rediseño pedido por el usuario, 1.20.0): "Vendido hoy", la cifra y "En N ventas"; sin ventas, "Todavía nada", sin botón ni ayuda del bot. Los medios de pago y el panel del cierre salieron de ahí (el usuario: demasiada info, no se entendía): cómo se cobró está en "Ventas por medio de pago" del mes, y el cierre en Ventas. Los avisos del cierre siguen en "para resolver".
   - El `+` de Inicio de un negocio abre una venta (`/ventas?nueva=1`), y el hero es **"Resultado de {mes}" = ventas − egresos**, por fecha de pago.
 - **Stock** (`services/business/stock.py`, `/stock`; se ve y se mueve desde `/productos`). Stock = `SUM(stock_movements.qty)` por producto, con el signo en la cantidad: el patrón de `currency_operations.foreign_amount`. Un CHECK ata el signo al tipo: compra y producción suman, venta y merma restan, un ajuste no es cero.
   - De dónde sale cada movimiento:

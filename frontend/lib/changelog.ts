@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.20.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: el bloque de arriba de Inicio quedó más simple: lo vendido hoy y en cuántas ventas. Cómo te pagaron está en el mes, más abajo, y el cierre del día, en Ventas.",
+    ],
+  },
+  {
     version: "1.19.0",
     date: "2026-12-08",
     notes: [
