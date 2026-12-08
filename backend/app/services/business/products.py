@@ -14,7 +14,10 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import PRODUCT_KIND_RESALE, PRODUCT_KINDS, PRODUCT_UNITS, Product
+from app.models.business import (
+    PRICING_COST, PRICING_PRICE, PRICINGS, PRODUCT_KIND_MADE, PRODUCT_KIND_RESALE, PRODUCT_KINDS, PRODUCT_UNITS,
+    Product, ProductPriceChange,
+)
 from app.services.business.common import match_by_name, name_and_key
 
 
@@ -65,7 +68,11 @@ async def _used_colors(db: AsyncSession, tenant_id: int) -> set[str]:
 
 
 def _check(kind: str | None = None, unit: str | None = None, cost: Decimal | None = None,
-           min_stock: Decimal | None = None) -> None:
+           min_stock: Decimal | None = None, pricing: str | None = None, price: Decimal | None = None) -> None:
+    if pricing is not None and pricing not in PRICINGS:
+        raise HTTPException(status_code=422, detail=f"El precio va por: {', '.join(PRICINGS)}")
+    if price is not None and price < 0:
+        raise HTTPException(status_code=422, detail="El precio no puede ser negativo")
     if kind is not None and kind not in PRODUCT_KINDS:
         raise HTTPException(status_code=422, detail=f"El tipo tiene que ser uno de: {', '.join(PRODUCT_KINDS)}")
     if unit is not None and unit not in PRODUCT_UNITS:
@@ -121,6 +128,27 @@ async def _assert_name_free(db: AsyncSession, tenant_id: int, key: str, exclude_
         raise HTTPException(status_code=409, detail="Ya hay un producto con ese nombre")
 
 
+def _pricing_for(kind: str, pricing: str | None, price: Decimal | None) -> str:
+    """Lo de reventa va siempre por costo. Sin decir, un elaborado con precio
+    va con precio propio."""
+    if kind == PRODUCT_KIND_RESALE:
+        return PRICING_COST
+    if pricing is None:
+        return PRICING_PRICE if (kind == PRODUCT_KIND_MADE and price is not None) else PRICING_COST
+    return pricing
+
+
+def record_change(db: AsyncSession, product: Product, field: str, old: Decimal | None, new: Decimal | None,
+                  *, source: str = "manual", user_id: int | None = None, update_id: int | None = None) -> None:
+    """Una fila del historial de precios, si el valor cambió de verdad."""
+    if (old is None and new is None) or (old is not None and new is not None and Decimal(old) == Decimal(new)):
+        return
+    db.add(ProductPriceChange(
+        tenant_id=product.tenant_id, product_id=product.id, field=field, old_value=old, new_value=new,
+        source=source, user_id=user_id, update_id=update_id,
+    ))
+
+
 async def list_products(db: AsyncSession, tenant_id: int, *, include_inactive: bool = False) -> list[Product]:
     q = select(Product).where(Product.tenant_id == tenant_id)
     if not include_inactive:
@@ -136,19 +164,23 @@ async def create_product(
     kind: str = "elaborado",
     unit: str = "unidad",
     cost: Decimal | None = None,
+    pricing: str | None = None,
+    price: Decimal | None = None,
     track_stock: bool | None = None,
     min_stock: Decimal | None = None,
     barcode: str | None = None,
+    user_id: int | None = None,
 ) -> Product:
     name, key = name_and_key(name)
-    _check(kind, unit, cost, min_stock)
+    _check(kind, unit, cost, min_stock, pricing, price)
     await _assert_name_free(db, tenant_id, key)
     barcode = normalize_barcode(barcode)
     if barcode:
         await _assert_barcode_free(db, tenant_id, barcode)
     product = Product(
         tenant_id=tenant_id, name=name, name_key=key, kind=kind, unit=unit,
-        cost=cost, min_stock=min_stock, barcode=barcode,
+        cost=cost, pricing=_pricing_for(kind, pricing, price), price=price,
+        min_stock=min_stock, barcode=barcode,
         color=pick_color(await _used_colors(db, tenant_id)),
         # Lo de reventa entra con la compra y sale con la venta: lleva stock.
         # Lo elaborado depende de si el negocio quiere contar su producción.
@@ -156,25 +188,35 @@ async def create_product(
     )
     db.add(product)
     await db.flush()
+    record_change(db, product, "costo", None, product.cost, user_id=user_id)
+    record_change(db, product, "precio", None, product.price, user_id=user_id)
     return product
 
 
-async def update_product(db: AsyncSession, product: Product, tenant_id: int, updates: dict) -> Product:
+async def update_product(db: AsyncSession, product: Product, tenant_id: int, updates: dict, *,
+                         user_id: int | None = None, source: str = "manual") -> Product:
     """Aplica sólo las claves presentes (un `None` explícito en el costo, el
-    stock mínimo o el código los borra)."""
+    precio, el stock mínimo o el código los borra). Un costo o un precio que
+    cambia queda en el historial."""
     if "name" in updates:
         name, key = name_and_key(updates["name"])
         await _assert_name_free(db, tenant_id, key, exclude_id=product.id)
         product.name, product.name_key = name, key
-    _check(updates.get("kind"), updates.get("unit"), updates.get("cost"), updates.get("min_stock"))
+    _check(updates.get("kind"), updates.get("unit"), updates.get("cost"), updates.get("min_stock"),
+           updates.get("pricing"), updates.get("price"))
+    old_cost, old_price = product.cost, product.price
     if "barcode" in updates:
         code = normalize_barcode(updates["barcode"])
         if code:
             await _assert_barcode_free(db, tenant_id, code, exclude_id=product.id)
         product.barcode = code
-    for field in ("kind", "unit", "cost", "track_stock", "min_stock", "is_active"):
+    for field in ("kind", "unit", "cost", "price", "track_stock", "min_stock", "is_active"):
         if field in updates and not (field in ("kind", "unit", "track_stock", "is_active") and updates[field] is None):
             setattr(product, field, updates[field])
+    if updates.get("pricing") is not None or "kind" in updates:
+        product.pricing = _pricing_for(product.kind, updates.get("pricing") or product.pricing, product.price)
+    record_change(db, product, "costo", old_cost, product.cost, source=source, user_id=user_id)
+    record_change(db, product, "precio", old_price, product.price, source=source, user_id=user_id)
     await db.flush()
     return product
 

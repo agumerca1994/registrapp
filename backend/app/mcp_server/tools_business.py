@@ -545,7 +545,7 @@ async def record_stock_movement(
 def _product_dict(p: Product) -> dict[str, Any]:
     return {
         "id": p.id, "name": p.name, "kind": p.kind, "unit": p.unit, "cost": f(p.cost),
-        "sale_price": f(p.sale_price),
+        "pricing": p.pricing, "price": f(p.price), "sale_price": f(p.sale_price),
         "track_stock": p.track_stock, "min_stock": f(p.min_stock, 3), "barcode": p.barcode, "is_active": p.is_active,
     }
 
@@ -557,6 +557,7 @@ async def save_product(
     kind: str | None = None,
     unit: str | None = None,
     cost: float | None = None,
+    price: float | None = None,
     track_stock: bool | None = None,
     min_stock: float | None = None,
     barcode: str | None = None,
@@ -578,6 +579,10 @@ async def save_product(
             venta no se escribe acá: sale de las listas de precios de la app
             (costo + margen de cada lista); el `sale_price` que devuelve es el
             de la lista predeterminada.
+        price: Sólo para un elaborado: su precio de venta propio, que vale en
+            todas las listas (salvo un precio fijo de una lista). Pasarlo deja
+            el producto con precio propio (`pricing` "precio"); pasar `cost` a un
+            elaborado sin `price` lo deja por costo.
         track_stock: Si se cuenta su stock. Al crear: sí para reventa, no
             para elaborado, salvo que digas otra cosa.
         min_stock: Stock mínimo: en ese número o debajo, alerta.
@@ -591,13 +596,16 @@ async def save_product(
         limit_writes(caller)
         tid = caller.tenant_id
         try:
-            price = None if cost is None else _dec(cost, "cost", allow_zero=True)
+            cost_value = None if cost is None else _dec(cost, "cost", allow_zero=True)
+            price_value = None if price is None else _dec(price, "price", allow_zero=True)
+            pricing = "precio" if price_value is not None else "costo" if cost_value is not None else None
             minimum = None if min_stock is None else _dec(min_stock, "min_stock", places="0.001", allow_zero=True)
             if product_id is None:
                 if not name:
                     raise ToolError("Para crear un producto hace falta name")
                 product = await products_svc.create_product(
-                    db, tid, name=name, kind=kind or "elaborado", unit=unit or "unidad", cost=price,
+                    db, tid, name=name, kind=kind or "elaborado", unit=unit or "unidad", cost=cost_value,
+                    pricing=pricing, price=price_value, user_id=caller.user_id,
                     track_stock=track_stock, min_stock=minimum, barcode=barcode,
                 )
                 before = None
@@ -606,13 +614,13 @@ async def save_product(
                 await price_lists.attach_prices(db, tid, [product])
                 before = _product_dict(product)
                 updates = {k: v for k, v in {
-                    "name": name, "kind": kind, "unit": unit, "cost": price,
-                    "track_stock": track_stock, "min_stock": minimum, "barcode": barcode,
+                    "name": name, "kind": kind, "unit": unit, "cost": cost_value,
+                    "price": price_value, "pricing": pricing, "track_stock": track_stock, "min_stock": minimum, "barcode": barcode,
                     "is_active": is_active,
                 }.items() if v is not None}
                 if not updates:
                     raise ToolError("No hay nada para cambiar")
-                await products_svc.update_product(db, product, tid, updates)
+                await products_svc.update_product(db, product, tid, updates, user_id=caller.user_id)
             await price_lists.attach_prices(db, tid, [product])
             after = _product_dict(product)
             new_id = product.id

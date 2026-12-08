@@ -19,6 +19,7 @@ import type { Product } from "@/lib/sales";
 
 type Kind = Product["kind"];
 type Unit = Product["unit"];
+type Pricing = "costo" | "precio";
 
 export const PRODUCT_KIND_LABELS: Record<Kind, string> = { elaborado: "Elaborado", reventa: "Reventa" };
 export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "Porción", kg: "Kilo" };
@@ -26,8 +27,11 @@ export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "P
 /**
  * Alta y edición de un producto.
  *
- * Se carga el costo; el precio de venta sale de las listas de precios (costo
- * más el margen de cada una), y abajo del costo se ve cuánto queda en cada lista.
+ * Lo de reventa lleva su costo, y el precio de venta sale de las listas de
+ * precios (costo más el margen de cada una): abajo del costo se ve cuánto queda
+ * en cada lista. Un elaborado elige: su precio de venta (lo de siempre: la
+ * materia prima no se reparte por porción), igual en todas las listas salvo un
+ * precio fijo, o su costo, si lo calcula y quiere que las listas lo sigan.
  *
  * "Elaborado" es lo que el negocio produce (porciones): su materia prima es
  * gasto directo, porque no se puede saber cuánta termina en cada porción.
@@ -53,11 +57,26 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
   const [barcode, setBarcode] = useState(product?.barcode ?? initialBarcode ?? "");
   const [scanning, setScanning] = useState(false);
   const [unit, setUnit] = useState<Unit>(product?.unit ?? "unidad");
-  const [price, setPrice] = useState(
-    product?.cost !== null && product?.cost !== undefined && product?.cost !== ""
-      ? Number(product.cost).toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "",
+  // Un elaborado nuevo arranca con precio de venta: es lo que casi siempre se sabe.
+  const [pricing, setPricing] = useState<Pricing>(
+    product?.pricing ?? (product ? "costo" : "precio"),
   );
-  const costLabel = unit === "kg" ? "Costo del kilo" : unit === "porcion" ? "Costo de la porción" : "Costo";
+  const byPrice = kind === "elaborado" && pricing === "precio";
+  const initial = product ? (product.pricing === "precio" ? product.price : product.cost) : null;
+  const [price, setPrice] = useState(
+    initial !== null && initial !== undefined && initial !== ""
+      ? Number(initial).toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "",
+  );
+  // Cambiar entre precio y costo trae lo que ya tenía guardado ese número, si tenía.
+  const choosePricing = (next: Pricing) => {
+    setPricing(next);
+    const stored = product ? (next === "precio" ? product.price : product.cost) : null;
+    if (stored !== null && stored !== undefined && stored !== "") {
+      setPrice(Number(stored).toLocaleString("es-AR", { maximumFractionDigits: 2 }));
+    }
+  };
+  const of = unit === "kg" ? " del kilo" : unit === "porcion" ? " de la porción" : "";
+  const amountLabel = byPrice ? `Precio de venta${of}` : `Costo${of}`;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const current = usePhotoUrl(product);
@@ -69,9 +88,11 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
   const save = async (patch?: Partial<Product>) => {
     setSaving(true);
     setError("");
+    const amount = price.trim() ? parseAmount(price) : null;
     const body = patch ?? {
       name: name.trim(), kind, unit,
-      cost: price.trim() ? parseAmount(price) : null,
+      pricing: byPrice ? "precio" : "costo",
+      ...(byPrice ? { price: amount } : { cost: amount }),
       barcode: cleanCode(barcode) || null,
     };
     let data: Product;
@@ -137,10 +158,27 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
                 options={(Object.keys(UNIT_LABELS) as Unit[]).map(u => ({ value: u, label: UNIT_LABELS[u] }))}
               />
             </div>
-            <div data-tour="product-price">
-              <AmountField label={costLabel} hint="(opcional)" currency="ARS" placeholder="1.000"
+            <div data-tour="product-price" className="space-y-2">
+              {kind === "elaborado" && (
+                <FieldLabel>Le ponés</FieldLabel>
+              )}
+              {kind === "elaborado" && (
+                <SegmentedToggle<Pricing>
+                  className="!mt-1"
+                  ariaLabel="Cómo le ponés precio"
+                  value={pricing}
+                  onChange={choosePricing}
+                  options={[
+                    { value: "precio", label: "Precio de venta" },
+                    { value: "costo", label: "Costo" },
+                  ]}
+                />
+              )}
+              <AmountField label={amountLabel} hint="(opcional)" currency="ARS" placeholder="1.000"
                 value={price} onChange={e => setPrice(e.target.value)}
-                footer={<ListPreview cost={price.trim() ? parseAmount(price) : null} />} />
+                footer={byPrice
+                  ? <p className="mt-1 text-sm text-muted-foreground">El mismo en todas tus listas de precios.</p>
+                  : <ListPreview cost={price.trim() ? parseAmount(price) : null} />} />
             </div>
             <div>
               <FieldLabel hint="(opcional)">Código</FieldLabel>

@@ -239,6 +239,7 @@ export default function ProductosPage() {
       {detailProduct && detailProduct.is_active && !stockIn && !moving && !editing && !history && (
         <ProductSheet product={detailProduct} level={levels[detailProduct.id]} canEdit={canEdit}
           onAction={a => onAction(detailProduct, a)} onClose={() => setDetail(null)}
+          onPriceChanged={load}
           onArchived={async () => {
             setDetail(null);
             reaccionar("guardado", "Producto archivado");

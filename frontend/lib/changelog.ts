@@ -11,6 +11,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.12.0",
+    date: "2026-12-07",
+    notes: [
+      "Negocio: un elaborado puede llevar directo su precio de venta, que vale igual en todas las listas. Si preferís, sigue yendo por costo.",
+      "Negocio: en Precios, \"Actualizar precios\" sube o baja de una vez el costo o el precio de venta de todos tus productos, de los de reventa, de los elaborados o de los que elijas, por porcentaje o por monto. Antes de aplicar ves cómo queda cada uno, y después lo podés deshacer.",
+      "Negocio: cuando una compra te cuesta distinto que el costo cargado, la app te avisa y lo actualizás con un toque. Nunca lo cambia sola.",
+      "Negocio: en la ficha de cada producto, \"Cómo cambió el precio\" muestra cada cambio de costo o de precio.",
+    ],
+  },
+  {
     version: "1.11.2",
     date: "2026-12-07",
     notes: [

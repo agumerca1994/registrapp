@@ -22,8 +22,9 @@ export interface PriceList {
 export interface ProductPrice {
   product_id: number;
   price: number | string | null;
-  /** "regla" (costo + margen), "fijo" o "afuera". */
-  source: "regla" | "fijo" | "afuera";
+  /** "regla" (costo + margen), "producto" (el precio de venta propio de un
+   *  elaborado), "fijo" (el de esta lista) o "afuera". */
+  source: "regla" | "producto" | "fijo" | "afuera";
 }
 
 export const ROUNDINGS = [0, 10, 50, 100, 500, 1000] as const;

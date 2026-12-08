@@ -55,6 +55,12 @@ PRODUCT_KIND_RESALE = "reventa"
 PRODUCT_KIND_MADE = "elaborado"
 PRODUCT_KINDS = (PRODUCT_KIND_RESALE, PRODUCT_KIND_MADE)
 PRODUCT_UNITS = ("unidad", "porcion", "kg")
+# Cómo se le pone precio: por su costo (las listas le suman su margen) o con un
+# precio de venta propio, que vale en todas las listas salvo un precio fijo de
+# la lista. Lo de reventa siempre va por costo.
+PRICING_COST = "costo"
+PRICING_PRICE = "precio"
+PRICINGS = (PRICING_COST, PRICING_PRICE)
 
 
 class Product(Base):
@@ -64,6 +70,7 @@ class Product(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "name_key", name="uq_products_tenant_name"),
         CheckConstraint("kind IN ('reventa', 'elaborado')", name="ck_products_kind"),
+        CheckConstraint("pricing IN ('costo', 'precio')", name="ck_products_pricing"),
         # Un código de barras nombra un solo producto del negocio. Parcial: la
         # mayoría de los productos (lo elaborado) no tiene código.
         Index(
@@ -82,6 +89,12 @@ class Product(Base):
     # Lo que le cuesta al negocio. El precio de venta sale de cada lista de
     # precios (`price_lists`): el costo más su margen, o un precio fijo.
     cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    pricing: Mapped[str] = mapped_column(String(6), default=PRICING_COST, server_default=PRICING_COST)
+    # El precio de venta propio, con `pricing = 'precio'` (un elaborado).
+    price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Hasta cuándo se revisó el costo contra las compras: "Dejar así" en el
+    # aviso de una compra con otro costo lo corre a ahora.
+    cost_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     track_stock: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     min_stock: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     # El código del envase (EAN/UPC) o uno propio: lo que lee el escáner para
@@ -136,6 +149,43 @@ class PriceListItem(Base):
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class PriceUpdate(Base):
+    """Una actualización masiva ("+10% a lo de reventa"). Sus cambios quedan en
+    `product_price_changes`, y deshacerla vuelve cada producto a lo de antes."""
+    __tablename__ = "price_updates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    scope: Mapped[str] = mapped_column(String(12))  # todos | reventa | elaborado | seleccion
+    mode: Mapped[str] = mapped_column(String(6))  # pct | monto
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class ProductPriceChange(Base):
+    """El historial de precios de un producto: cada vez que cambia su costo o su
+    precio de venta, a mano, en una actualización masiva o desde una compra."""
+    __tablename__ = "product_price_changes"
+    __table_args__ = (Index("ix_product_price_changes_product", "product_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    field: Mapped[str] = mapped_column(String(6))  # costo | precio
+    old_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    new_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    source: Mapped[str] = mapped_column(String(8))  # manual | masivo | compra
+    update_id: Mapped[int | None] = mapped_column(
+        ForeignKey("price_updates.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
 class ProductPhoto(Base):

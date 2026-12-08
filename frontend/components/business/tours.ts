@@ -71,7 +71,7 @@ export const productsIntroSteps = ({ canEdit }: { canEdit: boolean }): Step[] =>
 export const PRODUCT_FORM_STEPS: Step[] = [
   step("product-name", "El nombre", "No se puede repetir. Es lo que vas a tocar para vender. Al lado, una foto si querés."),
   step("product-kind", "Elaborado o reventa", "Elaborado es lo que hacés vos. Reventa, lo que comprás hecho y vendés igual."),
-  step("product-price", "El costo", "Lo que te cuesta. El precio de venta sale de tus listas en Precios: el costo más su margen."),
+  step("product-price", "El precio", "Lo de reventa lleva su costo, y el precio de venta sale de tus listas en Precios. Un elaborado puede llevar directo su precio de venta."),
   step("product-save", "Guardar", "Queda listo para venderlo desde Ventas."),
 ];
 

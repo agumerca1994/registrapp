@@ -3,8 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
-from app.schemas.business import ProductCreate, ProductOut, ProductUpdate
-from app.services.business import price_lists, product_photos, products as products_service
+from app.schemas.business import PriceHistoryOut, ProductCreate, ProductOut, ProductUpdate
+from app.services.business import price_lists, price_updates, product_photos, products as products_service
 
 # El catálogo lo ve cualquiera del negocio (hace falta para cargar una venta);
 # lo arman y lo cambian el dueño y los socios.
@@ -27,7 +27,8 @@ async def create_product(
     actor: Actor = Depends(get_owner_user),
     db: AsyncSession = Depends(get_db),
 ):
-    product = await products_service.create_product(db, actor.user.tenant_id, **body.model_dump())
+    product = await products_service.create_product(db, actor.user.tenant_id, user_id=actor.user.id,
+                                                    **body.model_dump())
     await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product
@@ -42,10 +43,25 @@ async def update_product(
 ):
     tenant_id = actor.user.tenant_id
     product = await products_service.assert_owns_product(db, tenant_id, product_id)
-    await products_service.update_product(db, product, tenant_id, body.model_dump(exclude_unset=True))
+    await products_service.update_product(db, product, tenant_id, body.model_dump(exclude_unset=True),
+                                          user_id=actor.user.id)
     await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product
+
+
+@router.get("/{product_id}/price-history", response_model=PriceHistoryOut)
+async def product_price_history(
+    product_id: int,
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cómo cambió su costo o su precio, y si la última compra trajo otro costo."""
+    tenant_id = actor.user.tenant_id
+    product = await products_service.assert_owns_product(db, tenant_id, product_id)
+    suggestion = await price_updates.suggestions(db, tenant_id, [product.id])
+    return PriceHistoryOut(changes=await price_updates.history(db, tenant_id, product),
+                           suggestion=suggestion[0] if suggestion else None)
 
 
 async def _read_photo(file: UploadFile) -> bytes:

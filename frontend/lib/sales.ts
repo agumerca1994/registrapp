@@ -35,6 +35,11 @@ export interface Product {
   unit: "unidad" | "porcion" | "kg";
   /** Lo que le cuesta al negocio: la base de las listas de precios. */
   cost: number | string | null;
+  /** "costo": las listas le suman su margen. "precio": su precio de venta
+   *  propio (`price`), igual en todas las listas salvo un precio fijo. Lo de
+   *  reventa va siempre por costo. */
+  pricing?: "costo" | "precio";
+  price?: number | string | null;
   /** El precio en la lista predeterminada (lo calcula el backend; no se escribe). */
   sale_price: number | string | null;
   track_stock: boolean;

@@ -39,6 +39,8 @@ class PayeeOut(BaseModel):
 
 ProductKind = Literal["reventa", "elaborado"]
 ProductUnit = Literal["unidad", "porcion", "kg"]
+# Por costo (las listas le suman su margen) o con precio de venta propio.
+ProductPricing = Literal["costo", "precio"]
 
 
 class ProductCreate(BaseModel):
@@ -46,6 +48,9 @@ class ProductCreate(BaseModel):
     kind: ProductKind = "elaborado"
     unit: ProductUnit = "unidad"
     cost: Decimal | None = None
+    # Sin decir: un elaborado con `price` va con precio propio, el resto por costo.
+    pricing: ProductPricing | None = None
+    price: Decimal | None = None
     # Sin decir: los de reventa llevan stock y los elaborados no.
     track_stock: bool | None = None
     min_stock: Decimal | None = None
@@ -57,6 +62,8 @@ class ProductUpdate(BaseModel):
     kind: ProductKind | None = None
     unit: ProductUnit | None = None
     cost: Decimal | None = None
+    pricing: ProductPricing | None = None
+    price: Decimal | None = None
     track_stock: bool | None = None
     min_stock: Decimal | None = None
     # Un `null` explícito lo saca.
@@ -72,8 +79,10 @@ class ProductOut(BaseModel):
     kind: str
     unit: str
     cost: Decimal | None = None
+    pricing: str = "costo"
+    price: Decimal | None = None
     # El de la lista predeterminada (lo calcula `price_lists.attach_prices`):
-    # lo que propone una venta. Para escribir, va `cost`.
+    # lo que propone una venta. Para escribir, van `cost` o `price`.
     sale_price: Decimal | None = None
     track_stock: bool = False
     min_stock: Decimal | None = None
@@ -300,5 +309,74 @@ class ProductPriceOut(BaseModel):
     """Un producto en una lista: el precio que queda y de dónde sale."""
     product_id: int
     price: Decimal | None = None
-    # "regla" (costo + margen), "fijo" o "afuera".
+    # "regla" (costo + margen), "producto" (su precio propio), "fijo" o "afuera".
     source: str
+
+
+# ── Actualización de precios ─────────────────────────────────────────────────
+
+PriceUpdateScope = Literal["todos", "reventa", "elaborado", "seleccion"]
+
+
+class PriceUpdateIn(BaseModel):
+    """A qué productos, y cuánto: un % o un monto. En la vista previa
+    `product_ids` acota la selección; al aplicar, son los que quedaron tildados."""
+    scope: PriceUpdateScope = "todos"
+    product_ids: list[int] | None = None
+    mode: Literal["pct", "monto"] = "pct"
+    value: Decimal
+    rounding: int = 0
+
+
+class PriceUpdateRowOut(BaseModel):
+    product_id: int
+    name: str
+    field: str  # costo | precio
+    old: Decimal | None = None
+    new: Decimal | None = None
+    # El precio en la lista predeterminada, antes y después.
+    sale_old: Decimal | None = None
+    sale_new: Decimal | None = None
+    # Por qué no se puede actualizar ("sin costo", "quedaría negativo").
+    skip: str | None = None
+
+
+class PriceUpdateOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    scope: str
+    mode: str
+    value: Decimal
+    count: int
+    created_at: datetime
+    undone_at: datetime | None = None
+
+
+class PriceChangeOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    field: str
+    old_value: Decimal | None = None
+    new_value: Decimal | None = None
+    source: str
+    created_at: datetime
+
+
+class CostSuggestionOut(BaseModel):
+    """Una compra que trajo otro costo que el cargado."""
+    product_id: int
+    name: str
+    cost: Decimal | None = None
+    purchase_cost: Decimal
+    purchase_date: date
+
+
+class PriceHistoryOut(BaseModel):
+    changes: list[PriceChangeOut]
+    suggestion: CostSuggestionOut | None = None
+
+
+class CostSuggestionsApplyIn(BaseModel):
+    product_ids: list[int]
