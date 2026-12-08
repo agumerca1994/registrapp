@@ -158,6 +158,33 @@ async def set_item(db: AsyncSession, pl: PriceList, product: Product, *, price: 
     return item
 
 
+async def set_excluded(db: AsyncSession, pl: PriceList, product_ids: set[int]) -> None:
+    """Deja afuera de la lista exactamente estos productos, y vuelve a poner los demás.
+
+    Sacar un producto con precio fijo no borra ese precio: si vuelve, vuelve con él.
+    Por eso acá sólo cambia la marca, a diferencia de `set_item`."""
+    if product_ids:
+        found = set((await db.scalars(select(Product.id).where(
+            Product.tenant_id == pl.tenant_id, Product.id.in_(product_ids)))).all())
+        if found != product_ids:
+            raise HTTPException(404, "Producto no encontrado")
+    items = await items_of(db, pl)
+    for pid in product_ids:
+        item = items.get(pid)
+        if item is None:
+            db.add(PriceListItem(price_list_id=pl.id, product_id=pid, tenant_id=pl.tenant_id, excluded=True))
+        else:
+            item.excluded = True
+    for pid, item in items.items():
+        if pid in product_ids or not item.excluded:
+            continue
+        if item.price is None:
+            await db.delete(item)
+        else:
+            item.excluded = False
+    await db.flush()
+
+
 async def items_of(db: AsyncSession, pl: PriceList) -> dict[int, PriceListItem]:
     rows = await db.scalars(select(PriceListItem).where(PriceListItem.price_list_id == pl.id))
     return {r.product_id: r for r in rows.all()}

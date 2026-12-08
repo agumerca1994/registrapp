@@ -343,6 +343,11 @@ class PriceListItemIn(BaseModel):
     excluded: bool = False
 
 
+class PriceListExcludedIn(BaseModel):
+    """Los productos que quedan afuera de la lista; todos los demás van."""
+    product_ids: list[int] = Field(default_factory=list, max_length=5000)
+
+
 class ProductPriceOut(BaseModel):
     """Un producto en una lista: el precio que queda y de dónde sale."""
     product_id: int

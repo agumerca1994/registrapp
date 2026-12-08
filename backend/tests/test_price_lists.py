@@ -53,6 +53,32 @@ async def test_lists_overrides_and_exclusions(db):
     assert mayorista.is_default and not minorista.is_default
 
 
+async def test_choose_which_products_stay_out(db):
+    empanada = await products.create_product(db, 1, name="Empanada", cost=D(1000))
+    tarta = await products.create_product(db, 1, name="Tarta", cost=D(5000))
+    flan = await products.create_product(db, 1, name="Flan", cost=D(800))
+    mayorista = await pl_svc.create_list(db, 1, name="Mayorista", markup_pct=D(30))
+    await pl_svc.set_item(db, mayorista, tarta, price=D(6000), excluded=False)
+
+    # Afuera la tarta (con su precio fijo) y el flan.
+    await pl_svc.set_excluded(db, mayorista, {tarta.id, flan.id})
+    prices = await pl_svc.prices_for(db, 1, [empanada, tarta, flan], mayorista)
+    assert prices == {empanada.id: D("1300.00")}
+    items = await pl_svc.items_of(db, mayorista)
+    assert pl_svc.price_source(tarta, items[tarta.id]) == "afuera"
+
+    # Vuelven los dos: la tarta con su precio fijo, el flan con la regla.
+    await pl_svc.set_excluded(db, mayorista, set())
+    prices = await pl_svc.prices_for(db, 1, [empanada, tarta, flan], mayorista)
+    assert prices == {empanada.id: D("1300.00"), tarta.id: D(6000), flan.id: D("1040.00")}
+    assert set((await pl_svc.items_of(db, mayorista)).keys()) == {tarta.id}
+
+    # Un producto de otro negocio no se puede sacar.
+    with pytest.raises(HTTPException) as e:
+        await pl_svc.set_excluded(db, mayorista, {99999})
+    assert e.value.status_code == 404
+
+
 async def test_repeated_name_and_bad_rounding(db):
     await pl_svc.create_list(db, 1, name="Mayorista")
     with pytest.raises(HTTPException) as e:

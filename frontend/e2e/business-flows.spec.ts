@@ -474,6 +474,24 @@ test("listas de precios: costo + margen, un precio fijo y la venta con otra list
     expect(sale?.price_list_id).toBe(listId);
     expect(Number(sale?.total)).toBe(1250);
     if (sale) await a.del(`/sales/${sale.id}`);
+
+    // Elegir de una vez qué va: sale la pastafrola (con su fijo), vuelve el budín.
+    await page.goto(`/precios/${listId}`);
+    await page.getByTestId("price-list-choose").click();
+    const chooser = page.getByTestId("price-list-products");
+    const pick = (n: string) => chooser.getByTestId("price-list-product").filter({ hasText: n });
+    await expect(pick(other)).toHaveAttribute("aria-checked", "false");
+    await pick(name).click();
+    await pick(other).click();
+    await chooser.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(chooser).toHaveCount(0);
+    await expect(page.getByTestId("price-row").filter({ hasText: name })).toContainText("No se vende en esta lista");
+    await expect(page.getByTestId("price-row").filter({ hasText: other })).toContainText("$ 2.600");
+    // Vuelve con el precio fijo que tenía.
+    await page.getByTestId("price-list-choose").click();
+    await pick(name).click();
+    await chooser.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(page.getByTestId("price-row").filter({ hasText: name })).toContainText("$ 1.250");
   } finally {
     if (listId) await a.patch(`/price-lists/${listId}`, { is_active: false });
     await a.patch(`/products/${product.id}`, { is_active: false });

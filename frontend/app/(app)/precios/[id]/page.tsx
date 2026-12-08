@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, MoreVertical, Pencil, Star } from "lucide-react";
+import { ArrowLeft, ListChecks, MoreVertical, Pencil, Star } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -19,6 +19,7 @@ import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, LoadError } from "@/components
 import { ProductThumb } from "@/components/business/ProductPhoto";
 import { PriceListForm } from "@/components/business/PriceListForm";
 import { PriceItemSheet } from "@/components/business/PriceItemSheet";
+import { PriceListProductsSheet } from "@/components/business/PriceListProductsSheet";
 import { CatalogCard } from "@/components/business/CatalogCard";
 
 /** "+40%", "Al costo" o "−10%": la regla de la lista, que es su cifra. */
@@ -48,6 +49,7 @@ export default function PriceListPage() {
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(false);
   const [item, setItem] = useState<Product | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -116,6 +118,11 @@ export default function PriceListPage() {
                 <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setEditing(true)}>
                   <Pencil className="w-4 h-4 mr-2.5 text-muted-foreground" /> Editar la lista
                 </DropdownMenu.Item>
+                {products.length > 0 && (
+                  <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setChoosing(true)}>
+                    <ListChecks className="w-4 h-4 mr-2.5 text-muted-foreground" /> Elegir qué productos van
+                  </DropdownMenu.Item>
+                )}
                 {!list.is_default && list.is_active && (
                   <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={makeDefault}>
                     <Star className="w-4 h-4 mr-2.5 text-muted-foreground" /> Hacerla predeterminada
@@ -166,6 +173,20 @@ export default function PriceListPage() {
           </section>
 
           {canEdit && <CatalogCard list={list} products={products} prices={prices} onChanged={load} />}
+
+          {/* Lo que va y lo que queda afuera se elige de una vez, tildando. */}
+          {canEdit && products.length > 0 && (
+            <button type="button" onClick={() => setChoosing(true)} data-testid="price-list-choose"
+              className="w-full min-h-[52px] px-4 rounded-[20px] bg-card border border-border flex items-center gap-3 text-left">
+              <ListChecks className="w-5 h-5 shrink-0 text-[#3B2FB3]" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-[15px] text-foreground">Elegir qué productos van</span>
+                <span className="block text-sm text-muted-foreground truncate">
+                  {counts.out === 0 ? "Hoy van todos" : `${counts.out} ${counts.out === 1 ? "queda" : "quedan"} afuera`}
+                </span>
+              </span>
+            </button>
+          )}
 
           {products.length > 8 && (
             <FilterBar>
@@ -219,6 +240,14 @@ export default function PriceListPage() {
             reaccionar("guardado", l.is_active === list.is_active ? "Lista guardada" : l.is_active ? "Lista restaurada" : "Lista archivada");
             if (!l.is_active) { router.push("/precios"); return; }
             await load();
+          }} />
+      )}
+      {choosing && list && (
+        <PriceListProductsSheet list={list} products={products} prices={prices} onClose={() => setChoosing(false)}
+          onSaved={saved => {
+            setChoosing(false);
+            setPrices(new Map(saved.map(p => [p.product_id, p])));
+            reaccionar("guardado", "Lista guardada");
           }} />
       )}
       {item && list && (
