@@ -13,7 +13,7 @@ export const LEGAL = {
   cuit: "20-37726925-0",
   email: "consultas@tood.com.ar",
   updated: "8 de diciembre de 2026",
-  version: "0.8",
+  version: "0.9",
   draft: true,
 };
 

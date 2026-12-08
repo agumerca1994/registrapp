@@ -120,7 +120,7 @@ function HouseholdAddSheet({ open, onOpenChange }: { open: boolean; onOpenChange
             ))}
           </div>
           <p className="mx-1.5 mt-2 text-[14.5px] leading-snug text-[#3F3B4B]">
-            También podés mandarle al bot un audio, una foto o “verdulería 12 lucas” por WhatsApp.
+            También podés mandarle al bot una foto o “verdulería 12 lucas” por WhatsApp.
           </p>
         </Dialog.Content>
       </Dialog.Portal>
