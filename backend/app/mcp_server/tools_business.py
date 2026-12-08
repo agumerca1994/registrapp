@@ -25,10 +25,11 @@ from app.mcp_server.instance import READ_ONLY, mcp
 from app.mcp_server.params import parse_date, parse_range
 from app.mcp_server.serialize import f, f0, guard
 from app.mcp_server.write_common import DESTRUCTIVE, WRITE, audit, finish, http_to_tool, limit_writes
-from app.models.business import SALE_KIND_TICKET, Product, Sale
+from app.models.business import ACCOUNT_METHOD, SALE_KIND_TICKET, Customer, Product, Sale
 from app.models.tenant import TENANT_KIND_BUSINESS, Tenant
 from app.schemas.business import DaySummary, SaleLineIn, SalePaymentIn
-from app.services.business import analytics as biz_analytics, payment_methods as methods_svc, price_lists, products as products_svc, sales, stock
+from app.services.business import analytics as biz_analytics, customers as customers_svc, payment_methods as methods_svc, price_lists, products as products_svc, sales, stock
+from app.services.business.common import name_and_key
 from app.services.business.capture import fmt_qty
 from app.services.clock import business_today
 
@@ -79,8 +80,25 @@ async def product_arg(db: AsyncSession, tenant_id: int, name: str | None, produc
     )
 
 
-async def _method_key(db: AsyncSession, tenant_id: int, term: str) -> str:
-    """Un medio por su clave o por su nombre ("efectivo", "Cuenta DNI")."""
+# Cómo puede nombrar "a cuenta" una persona o una IA. No es un medio de la tabla:
+# sólo vale en una venta y con un cliente (services/business/customers.py).
+ACCOUNT_ALIASES = {"a_cuenta", "a cuenta", "cuenta", "fiado", "fiar", "cuenta corriente", "cta cte", "a credito del cliente"}
+
+
+def is_account(term: str | None) -> bool:
+    if not term:
+        return False
+    try:
+        return term == ACCOUNT_METHOD or name_and_key(str(term))[1] in {name_and_key(a)[1] for a in ACCOUNT_ALIASES}
+    except HTTPException:
+        return False
+
+
+async def _method_key(db: AsyncSession, tenant_id: int, term: str, *, account: bool = False) -> str:
+    """Un medio por su clave o por su nombre ("efectivo", "Cuenta DNI"). Con
+    `account`, también "a cuenta" (sólo una venta)."""
+    if account and is_account(term):
+        return ACCOUNT_METHOD
     key = await methods_svc.resolve(db, tenant_id, str(term))
     if key is None:
         names = await methods_svc.labels(db, tenant_id)
@@ -90,25 +108,29 @@ async def _method_key(db: AsyncSession, tenant_id: int, term: str) -> str:
 
 async def _payments(
     db: AsyncSession, tenant_id: int, payments: list[dict] | None, amount: float | None, method: str | None,
+    *, account: bool = False,
 ) -> list[SalePaymentIn] | None:
     if payments:
         out = []
         for p in payments:
             if not isinstance(p, dict) or "method" not in p or "amount" not in p:
                 raise ToolError('Cada pago va como {"method": "efectivo", "amount": 6500}')
-            key = await _method_key(db, tenant_id, p["method"])
+            key = await _method_key(db, tenant_id, p["method"], account=account)
             out.append(SalePaymentIn(method=key, amount=_dec(p["amount"], "amount")))
         return out
     if amount is not None:
-        key = await _method_key(db, tenant_id, method or "efectivo")
+        key = await _method_key(db, tenant_id, method or "efectivo", account=account)
         return [SalePaymentIn(method=key, amount=_dec(amount, "amount"))]
     return None
 
 
-async def _sale_lines(db: AsyncSession, tenant_id: int, lines: list[dict] | None, warnings: list[str]) -> list[SaleLineIn]:
+async def _sale_lines(db: AsyncSession, tenant_id: int, lines: list[dict] | None, warnings: list[str],
+                      price_list_id: int | None = None) -> list[SaleLineIn]:
     """Las líneas de una venta. Un nombre que no es un producto queda como
-    texto libre (no mueve stock), igual que en el bot: no se inventa un producto."""
+    texto libre (no mueve stock), igual que en el bot: no se inventa un producto.
+    Sin precio, el de `price_list_id` (la lista del cliente) o el de la predeterminada."""
     out = []
+    pl = await price_lists.resolve_list(db, tenant_id, price_list_id) if price_list_id else None
     for raw in lines or []:
         if not isinstance(raw, dict):
             raise ToolError('Cada línea va como {"product": "empanada", "qty": 3} o {"description": "…", "qty": 1}')
@@ -120,9 +142,12 @@ async def _sale_lines(db: AsyncSession, tenant_id: int, lines: list[dict] | None
             out.append(SaleLineIn(description=str(name), qty=qty, unit_price=price))
         elif pid is not None or name:
             product = await product_arg(db, tenant_id, name, pid)
-            await price_lists.attach_prices(db, tenant_id, [product])
-            out.append(SaleLineIn(product_id=product.id, qty=qty,
-                                  unit_price=price if price is not None else product.sale_price))
+            if price is None and pl is not None:
+                price = (await price_lists.prices_for(db, tenant_id, [product], pl)).get(product.id)
+            elif price is None:
+                await price_lists.attach_prices(db, tenant_id, [product])
+                price = product.sale_price
+            out.append(SaleLineIn(product_id=product.id, qty=qty, unit_price=price))
         elif raw.get("description"):
             out.append(SaleLineIn(description=str(raw["description"]), qty=qty, unit_price=price))
         else:
@@ -137,6 +162,24 @@ async def _names(db: AsyncSession, ids) -> dict[int, str]:
     return {p.id: p.name for p in (await db.scalars(select(Product).where(Product.id.in_(ids)))).all()}
 
 
+async def customer_arg(db: AsyncSession, tenant_id: int, name: str | None, customer_id: int | None) -> Customer:
+    """Un cliente por id o por nombre (sin tildes, tolera plurales). Como con
+    los productos, si el nombre no alcanza el error lista los candidatos."""
+    if customer_id is not None:
+        customer = await customers_svc.assert_owns_customer(db, tenant_id, int(customer_id))
+    elif not name:
+        raise ToolError("Falta el cliente: customer (nombre) o customer_id")
+    else:
+        matches = await customers_svc.resolve_customer(db, tenant_id, name)
+        if not matches:
+            raise ToolError(f"No hay un cliente «{name}». Se crea con save_customer (sólo hace falta el nombre).")
+        if len(matches) > 1:
+            raise ToolError(f"«{name}» puede ser " + ", ".join(f"{c.name} (id {c.id})" for c in matches) + ": usá customer_id.")
+        customer = matches[0]
+    await customers_svc.attach_balances(db, tenant_id, [customer])
+    return customer
+
+
 def _sale_dict(sale: Sale, names: dict[int, str]) -> dict[str, Any]:
     return {
         "id": sale.id,
@@ -145,6 +188,8 @@ def _sale_dict(sale: Sale, names: dict[int, str]) -> dict[str, Any]:
         "total": f0(sale.total),
         "source": sale.source,
         "notes": sale.notes,
+        "customer_id": sale.customer_id,
+        "due_date": sale.due_date.isoformat() if sale.due_date else None,
         "payments": [{"method": p.method, "amount": f0(p.amount)} for p in sale.payments],
         "lines": [
             {
@@ -312,9 +357,18 @@ async def record_sale(
     payments: list[dict] | None = None,
     notes: str | None = None,
     sale_id: int | None = None,
+    customer: str | None = None,
+    customer_id: int | None = None,
+    due_date: str | None = None,
     dry_run: bool = True,
 ) -> dict[str, Any]:
     """Carga una venta (con sus productos y cómo se cobró), o reemplaza una.
+
+    A CUENTA (fiado, cuenta corriente): pasá `customer` y method="a_cuenta"
+    (o una parte en `payments`). Lo que queda a cuenta NO suma al día de la
+    venta: suma el día que el cliente paga (record_customer_payment). Con
+    `customer` y sin method, queda a cuenta; los precios de lista salen de la
+    lista del cliente, si tiene.
 
     La venta suma al ingreso de su día en la fuente «Ventas», salvo que ese
     día ya tenga cierre (record_daily_close): entonces el día sigue sumando lo
@@ -333,36 +387,54 @@ async def record_sale(
         amount: Lo cobrado, con `method`. Sin amount ni payments, el total sale
             de los precios de lista (si todas las líneas tienen).
         method: El medio, por nombre o clave: efectivo (default), debito, credito,
-            mercadopago, transferencia, otro, o uno propio del negocio
-            (`payment_methods` de get_taxonomy).
+            mercadopago, transferencia, otro, uno propio del negocio
+            (`payment_methods` de get_taxonomy) o "a_cuenta" (con customer).
         payments: En vez de amount + method, un pago dividido:
             [{"method": "efectivo", "amount": 4500}, {"method": "mercadopago", "amount": 2000}].
         notes: Nota libre.
         sale_id: Para REEMPLAZAR una venta ya cargada (líneas y pagos completos).
+        customer: El cliente, por nombre (sin tildes; get_customers los lista).
+            Obligatorio para dejar algo a cuenta.
+        customer_id: En vez de customer, su id.
+        due_date: Cuándo paga lo que quedó a cuenta, YYYY-MM-DD (opcional).
         dry_run: true = vista previa (default). false = guardar.
     """
     day = parse_date(sale_date, "sale_date")
+    due = parse_date(due_date, "due_date") if due_date else None
     async with tool_session() as db:
         caller = await _business_caller(db)
         limit_writes(caller)
         tid = caller.tenant_id
         try:
             warnings: list[str] = []
-            sale_lines = await _sale_lines(db, tid, lines, warnings)
-            pays = await _payments(db, tid, payments, amount, method)
+            client = await customer_arg(db, tid, customer, customer_id) if (customer or customer_id is not None) else None
+            if client is not None and method is None and not payments:
+                method = ACCOUNT_METHOD
+            sale_lines = await _sale_lines(db, tid, lines, warnings, client.price_list_id if client else None)
+            pays = await _payments(db, tid, payments, amount, method, account=True)
             if pays is None:
                 if not sale_lines or any(ln.unit_price is None for ln in sale_lines):
                     raise ToolError("Falta lo cobrado: amount (+ method) o payments.")
                 total = sum((ln.qty * ln.unit_price for ln in sale_lines), Decimal(0)).quantize(Decimal("0.01"))
-                pays = [SalePaymentIn(method=method or "efectivo", amount=total)]
+                key = await _method_key(db, tid, method or "efectivo", account=True)
+                pays = [SalePaymentIn(method=key, amount=total)]
                 warnings.append("Sin monto: el total sale de los precios de lista.")
+            on_account = sum((p.amount for p in pays if p.method == ACCOUNT_METHOD), Decimal(0))
+            if on_account and client is None:
+                raise ToolError("Para dejar algo a cuenta hace falta el cliente: customer o customer_id.")
 
             before = None
             if sale_id is not None:
                 sale = await sales.get_ticket(db, tid, sale_id)
                 before = _sale_dict(sale, await _names(db, [ln.product_id for ln in sale.lines]))
+                extra: dict[str, Any] = {}
+                if client is not None:
+                    extra["customer_id"] = client.id
+                if due_date:
+                    extra["due_date"] = due
                 sale = await sales.update_ticket(
                     db, sale, user_id=caller.user_id, sale_date=day, lines=sale_lines, payments=pays, notes=notes,
+                    **extra,
                 )
             else:
                 total = sum((p.amount for p in pays), Decimal(0))
@@ -373,7 +445,8 @@ async def record_sale(
                     warnings.append(f"Ese día ya hay una venta de {f0(s.total)} (id {s.id}). Si es la misma, no la cargues de nuevo.")
                 sale, _ = await sales.create_ticket(
                     db, tenant_id=tid, user_id=caller.user_id, sale_date=day, lines=sale_lines, payments=pays,
-                    notes=notes, source="mcp",
+                    notes=notes, source="mcp", customer_id=client.id if client else None, due_date=due,
+                    price_list_id=client.price_list_id if client else None,
                 )
             after = _sale_dict(sale, await _names(db, [ln.product_id for ln in sale.lines]))
             summary = await sales.day_summary(db, tid, day)
@@ -383,6 +456,14 @@ async def record_sale(
                     "en la caja al cerrar, hay que volver a cerrar con record_daily_close."
                 )
             warnings += await _negative_stock(db, tid, [ln.product_id for ln in sale.lines if ln.product_id])
+            if client is not None:
+                await customers_svc.attach_balances(db, tid, [client])
+                after["customer"] = client.name
+                if on_account:
+                    warnings.append(
+                        f"Quedan {f0(on_account)} a cuenta de {client.name}: no suman al día de la venta, "
+                        f"suman el día que paga. Con esto debe {f0(client.balance)}."
+                    )
             new_id = sale.id
             if dry_run and sale_id is None:
                 after["id"] = None

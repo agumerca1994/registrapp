@@ -33,22 +33,22 @@ from sqlalchemy import select
 from app.core.access import Actor, assert_staff_day
 from app.services.business import price_lists
 from app.models.business import (
-    PRODUCT_KIND_RESALE, SALE_KIND_TICKET, STOCK_KIND_PRODUCTION, STOCK_KIND_PURCHASE,
-    Payee, Product, Sale, StockMovement,
+    ACCOUNT_METHOD, PRODUCT_KIND_RESALE, SALE_KIND_TICKET, STOCK_KIND_PRODUCTION, STOCK_KIND_PURCHASE,
+    CustomerPayment, Payee, Product, Sale, StockMovement,
 )
 from app.models.expense import ExpenseCategory
 from app.models.tenant import TENANT_KIND_BUSINESS
 from app.models.wa_message import WaMessage
 from app.schemas.business import SaleLineIn, SalePaymentIn
 from app.services import quick_capture, wa_bot as wa
-from app.services.business import capture, payees as payees_service, products as products_service, sales, stock
+from app.services.business import capture, customers as customers_service, payees as payees_service, products as products_service, sales, stock
 from app.services.business.capture import fmt_qty
 from app.services.business.sales import method_label
 from app.services.clock import business_today
 from app.services.search import fold_text
 
 # Lo que `deshacer` sabe revertir, además de un gasto.
-BUSINESS_REFS = ("sale", "close", "stock")
+BUSINESS_REFS = ("sale", "close", "stock", "cpay")
 OWNER_OPS = {"purchase", "pay", "expense"}
 # El medio de un gasto simple: los de `services/expenses.PAYMENT_METHODS`. En
 # una compra o un pago, Mercado Pago es una transferencia.
@@ -162,6 +162,10 @@ def _state(intent: capture.Intent, text: str) -> dict:
             "term": intent.payee_term, "label": capture.display(text, intent.payee_term), "id": None, "skip": False,
         },
         "counted": {m: str(a) for m, a in intent.counted.items()},
+        "account": intent.account,
+        "customer": None if not intent.customer_term else {
+            "term": intent.customer_term, "label": capture.display(text, intent.customer_term), "id": None,
+        },
         "term": intent.term,
         "label": capture.display(text, intent.term),
     }
@@ -210,9 +214,31 @@ async def answer_number(db, user, inbound, row: WaMessage, number: int) -> list[
     """La respuesta "1".."9" a una pregunta del negocio. None = no era una."""
     pending = row.pending or {}
     ptype = pending.get("type")
-    if ptype not in ("biz_pick", "biz_payee", "biz_create", "biz_kind"):
+    if ptype not in ("biz_pick", "biz_payee", "biz_create", "biz_kind", "biz_customer", "biz_newcustomer"):
         return None
     st = pending["state"]
+    if ptype == "biz_customer":
+        options = pending.get("options") or []
+        can_create = bool(pending.get("can_create"))
+        top = len(options) + (1 if can_create else 0)
+        if not 1 <= number <= max(top, 1) or top == 0:
+            return ["Escribí el nombre del cliente." if top == 0 else f"Respondé un número del 1 al {top}, o escribí el nombre."]
+        if number <= len(options):
+            st["customer"] = {"term": options[number - 1]["name"], "label": options[number - 1]["name"],
+                              "id": options[number - 1]["id"]}
+        else:
+            st["customer"]["create"] = True
+        row.pending = None
+        return await _run(db, _ctx(user), inbound, st)
+    if ptype == "biz_newcustomer":
+        if number not in (1, 2):
+            return ["Respondé *1* para anotarlo como cliente nuevo o *2* si es otro."]
+        if number == 1:
+            st["customer"]["create"] = True
+        else:
+            st["customer"] = None
+        row.pending = None
+        return await _run(db, _ctx(user), inbound, st)
     if ptype == "biz_kind":
         if number not in (1, 2):
             return ["Respondé *1* si fue una venta o *2* si fue una compra."]
@@ -238,11 +264,21 @@ async def answer_number(db, user, inbound, row: WaMessage, number: int) -> list[
 async def answer_text(db, user, inbound) -> list[str] | None:
     """La respuesta a "¿cuánto cobraste/pagaste?": sólo un monto (y el medio).
     None = no era eso, y el mensaje sigue su camino."""
+    row = await wa._open_pending(db, user.id)
+    ptype = (row.pending or {}).get("type") if row is not None else None
+    if ptype == "biz_customer":
+        # "¿A cuenta de quién?" / "¿Quién te pagó?": un nombre, no una frase.
+        term = capture.customer_name(fold_text(inbound.text or "").split())
+        if not term or any(ch.isdigit() for ch in term) or len(term.split()) > 4:
+            return None
+        st = row.pending["state"]
+        st["customer"] = {"term": term, "label": capture.display(inbound.text, term), "id": None}
+        row.pending = None
+        return await _run(db, _ctx(user), inbound, st)
     amount, method = capture.parse_amount(inbound.text)
     if amount is None or amount <= 0:
         return None
-    row = await wa._open_pending(db, user.id)
-    if row is None or (row.pending or {}).get("type") != "biz_amount":
+    if ptype != "biz_amount":
         return None
     st = row.pending["state"]
     st.update(amount=str(amount), payments={}, each=False)
@@ -260,7 +296,7 @@ async def _run(db, ctx, inbound, st: dict) -> list[str]:
             return await _done(db, ctx, inbound, wa.MSG_EMPLOYEE_ONLY)
         if op == "ambiguous":
             st["op"] = op = "sale"  # un empleado no carga compras
-        if op != "query" and not _day_ok(ctx, day):
+        if op not in ("query", "debts") and not _day_ok(ctx, day):
             return await _done(db, ctx, inbound, MSG_STAFF_WINDOW)
     try:
         if op == "ambiguous":
@@ -274,9 +310,14 @@ async def _run(db, ctx, inbound, st: dict) -> list[str]:
             asked = await _resolve_payee(db, ctx, inbound, st)
             if asked is not None:
                 return asked
+        if (op == "sale" and st.get("account")) or op == "collect" or (op == "debts" and st.get("customer")):
+            asked = await _resolve_customer(db, ctx, inbound, st)
+            if asked is not None:
+                return asked
         handler = {
             "sale": _sale, "close": _close, "purchase": _purchase, "production": _production,
             "count": _count, "query": _query, "pay": _expense, "expense": _expense,
+            "collect": _collect, "debts": _debts,
         }[op]
         return await handler(db, ctx, inbound, st, day)
     except HTTPException as exc:
@@ -332,17 +373,86 @@ async def _resolve_payee(db, ctx, inbound, st: dict) -> list[str] | None:
     return None
 
 
+async def _resolve_customer(db, ctx, inbound, st: dict) -> list[str] | None:
+    """El cliente de una venta a cuenta, de un cobro o de una consulta. En una
+    venta, uno que no existe se ofrece crear (sólo con el nombre, como en la app);
+    en un cobro no: nadie le debe plata a un cliente que no estaba anotado."""
+    op = st["op"]
+    c = st.get("customer")
+    if c is None:
+        owing = sorted((x for x in await customers_service.list_customers(db, ctx.tenant_id) if x.balance > 0),
+                       key=lambda x: -x.balance) if op == "collect" else []
+        options = [{"id": x.id, "name": x.name} for x in owing[:8]]
+        listed = "\n".join(f"{_key(n)} {o['name']}" for n, o in enumerate(options, 1))
+        question = ("¿Quién te pagó?" if op == "collect" else "¿A cuenta de quién?")
+        question += f"\n{listed}\nO escribí el nombre." if options else " Escribí el nombre."
+        return await _ask(db, ctx, inbound, st, "biz_customer", question, options=options)
+    if c.get("id"):
+        return None
+    if c.get("create"):
+        customer = await customers_service.create_customer(db, ctx.tenant_id, name=c["label"])
+        c.update(id=customer.id, label=customer.name, created=True)
+        return None
+    matches = await customers_service.resolve_customer(db, ctx.tenant_id, c["term"])
+    if len(matches) == 1:
+        c.update(id=matches[0].id, label=matches[0].name)
+        return None
+    if len(matches) > 1:
+        options = [{"id": x.id, "name": x.name} for x in matches[:8]]
+        listed = "\n".join(f"{_key(n)} {o['name']}" for n, o in enumerate(options, 1))
+        create = op == "sale"
+        extra = f"\n{_key(len(options) + 1)} Otro: anotar a «{c['label']}»" if create else ""
+        return await _ask(db, ctx, inbound, st, "biz_customer", f"¿Cuál «{c['label']}»?\n{listed}{extra}",
+                          options=options, can_create=create)
+    if op == "sale":
+        return await _ask(db, ctx, inbound, st, "biz_newcustomer",
+                          f"No tengo anotado a «{c['label']}». ¿Lo anoto como cliente nuevo?\n"
+                          f"{_key(1)} Sí, anotarlo\n{_key(2)} No, es otro")
+    owing = sorted((x for x in await customers_service.list_customers(db, ctx.tenant_id) if x.balance > 0),
+                   key=lambda x: -x.balance)
+    names = [x.name for x in owing[:6]]
+    hint = f" Te deben: {_names(names)}." if names else ""
+    return await _done(db, ctx, inbound, f"No tengo anotado a «{c['label']}».{hint}")
+
+
+def _balance_text(customer) -> str:
+    if customer.balance > 0:
+        late = f", {_money(customer.overdue)} ya vencido" if customer.overdue > 0 else ""
+        return f"Ahora debe {_money(customer.balance)}{late}."
+    if customer.balance < 0:
+        return f"Queda con {_money(-customer.balance)} a favor."
+    return "Quedó al día."
+
+
 # ── Operaciones ───────────────────────────────────────────────────────────────
 
 async def _sale(db, ctx, inbound, st: dict, day: date) -> list[str]:
     items = st["items"]
     products = await _products(db, [it["pid"] for it in items if it["pid"]])
+    customer = None
+    prices = {pid: p.sale_price for pid, p in products.items()}
+    if st.get("account"):
+        customer = await customers_service.assert_owns_customer(db, ctx.tenant_id, st["customer"]["id"])
+        if customer.price_list_id and products:
+            # A un cliente con su lista se le vende a ese precio, como en la app.
+            pl = await price_lists.resolve_list(db, ctx.tenant_id, customer.price_list_id)
+            prices = await price_lists.prices_for(db, ctx.tenant_id, list(products.values()), pl)
     lines = [
-        SaleLineIn(product_id=it["pid"], qty=Decimal(it["qty"]), unit_price=products[it["pid"]].sale_price)
+        SaleLineIn(product_id=it["pid"], qty=Decimal(it["qty"]), unit_price=prices.get(it["pid"]))
         if it["pid"] else SaleLineIn(description=it["label"] or it["term"], qty=Decimal(it["qty"]))
         for it in items
     ]
-    if st["payments"]:
+    if customer is not None:
+        amount = _amount(st)
+        if amount is None and lines and all(ln.unit_price is not None for ln in lines):
+            amount = sum((ln.qty * ln.unit_price for ln in lines), Decimal(0)).quantize(Decimal("0.01"))
+            st["listed"] = True
+        if amount is None:
+            what = f" lo que se llevó ({_items_text(items)})" if items else ""
+            return await _ask(db, ctx, inbound, st, "biz_amount",
+                              f"¿Cuánto es{what}? Escribí el total, por ejemplo *6500*.")
+        payments = [SalePaymentIn(method=ACCOUNT_METHOD, amount=amount)]
+    elif st["payments"]:
         payments = [SalePaymentIn(method=m, amount=Decimal(a)) for m, a in st["payments"].items()]
     else:
         amount = _amount(st)
@@ -358,11 +468,20 @@ async def _sale(db, ctx, inbound, st: dict, day: date) -> list[str]:
 
     sale, _ = await sales.create_ticket(
         db, tenant_id=ctx.tenant_id, user_id=ctx.id, sale_date=day, lines=lines, payments=payments,
-        source="whatsapp",
+        source="whatsapp", customer_id=customer.id if customer else None,
+        price_list_id=customer.price_list_id if customer else None,
     )
-    how = " + ".join(f"{_money(p.amount)} en {method_label(p.method)}" for p in payments)
+    if customer is not None:
+        how = f"{_money(payments[0].amount)} a cuenta de {customer.name}"
+        if st["customer"].get("created"):
+            how += " (cliente nuevo)"
+    else:
+        how = " + ".join(f"{_money(p.amount)} en {method_label(p.method)}" for p in payments)
     head = f"✅ Venta {_when(day)}: " + (f"{_items_text(items)} · " if items else "") + how
     out = [head + (" (a precio de lista)" if st.get("listed") else "")]
+    if customer is not None:
+        await customers_service.attach_balances(db, ctx.tenant_id, [customer])
+        out.append(f"No suma a la caja de hoy: suma el día que te pague. {_balance_text(customer)}")
     out += await _stock_warnings(db, ctx.tenant_id, [p for p in products.values() if p.track_stock])
     if await sales.get_close(db, ctx.tenant_id, day) is not None:
         out.append(
@@ -372,6 +491,55 @@ async def _sale(db, ctx, inbound, st: dict, day: date) -> list[str]:
     if await wa._show_hints(db, ctx.id):
         out.append(MSG_UNDO_HINT)
     return await _done(db, ctx, inbound, "\n".join(out), ref_type="sale", ref_id=sale.id)
+
+
+async def _collect(db, ctx, inbound, st: dict, day: date) -> list[str]:
+    """Un cliente pagó (todo o parte de) lo que debía. Suma a la caja de ese día."""
+    customer = await customers_service.assert_owns_customer(db, ctx.tenant_id, st["customer"]["id"])
+    amount = _amount(st)
+    if amount is None:
+        await customers_service.attach_balances(db, ctx.tenant_id, [customer])
+        owes = f" (debe {_money(customer.balance)})" if customer.balance > 0 else ""
+        return await _ask(db, ctx, inbound, st, "biz_amount",
+                          f"¿Cuánto te pagó {customer.name}{owes}? Escribí el monto, por ejemplo *5000 efectivo*.")
+    method = st["method"] or "efectivo"
+    payment, _ = await customers_service.record_payment(
+        db, customer, user_id=ctx.id, amount=amount, method=method, pay_date=day,
+    )
+    await customers_service.attach_balances(db, ctx.tenant_id, [customer])
+    reply = f"✅ Cobro {_when(day)}: {customer.name} te pagó {_money(amount)} en {method_label(method)}. {_balance_text(customer)}"
+    if await wa._show_hints(db, ctx.id):
+        reply += f"\n{MSG_UNDO_HINT}"
+    return await _done(db, ctx, inbound, reply, ref_type="cpay", ref_id=payment.id)
+
+
+async def _debts(db, ctx, inbound, st: dict, day: date) -> list[str]:
+    """"Cuánto me debe Juan" o "quién me debe"."""
+    if st.get("customer"):
+        customer = await customers_service.assert_owns_customer(db, ctx.tenant_id, st["customer"]["id"])
+        await customers_service.attach_balances(db, ctx.tenant_id, [customer])
+        if customer.balance > 0:
+            reply = f"{customer.name} te debe {_money(customer.balance)}"
+            if customer.overdue > 0:
+                reply += f", {_money(customer.overdue)} ya vencido"
+            elif customer.next_due:
+                reply += f". Vence el {customer.next_due.strftime('%d/%m')}"
+            reply += "."
+        elif customer.balance < 0:
+            reply = f"{customer.name} tiene {_money(-customer.balance)} a favor."
+        else:
+            reply = f"{customer.name} está al día."
+        return await _done(db, ctx, inbound, reply)
+    owing = [c for c in await customers_service.list_customers(db, ctx.tenant_id) if c.balance > 0]
+    if not owing:
+        return await _done(db, ctx, inbound, "Nadie te debe nada.")
+    owing.sort(key=lambda c: (c.overdue <= 0, -c.balance))
+    total = sum((c.balance for c in owing), Decimal(0))
+    rows = [f"• {c.name}: {_money(c.balance)}" + (f" ({_money(c.overdue)} vencido)" if c.overdue > 0 else "")
+            for c in owing[:15]]
+    if len(owing) > 15:
+        rows.append(f"… y {len(owing) - 15} más en la app, en Cuentas corrientes.")
+    return await _done(db, ctx, inbound, f"Te deben {_money(total)}:\n" + "\n".join(rows))
 
 
 async def _stock_warnings(db, tenant_id: int, products: list[Product]) -> list[str]:
@@ -582,6 +750,19 @@ async def undo(db, user, inbound, ref: WaMessage) -> list[str]:
 
 
 async def _undo(db, ctx, ref: WaMessage) -> str:
+    if ref.ref_type == "cpay":
+        payment = await db.get(CustomerPayment, ref.ref_id)
+        if payment is None or payment.tenant_id != ctx.tenant_id:
+            ref.ref_type = ref.ref_id = None
+            return "Eso ya no está: se borró desde la app."
+        if not _day_ok(ctx, payment.pay_date):
+            return MSG_STAFF_WINDOW
+        customer = await customers_service.assert_owns_customer(db, ctx.tenant_id, payment.customer_id)
+        name, amount = customer.name, payment.amount
+        await customers_service.delete_payment(db, payment, user_id=ctx.id)
+        await customers_service.attach_balances(db, ctx.tenant_id, [customer])
+        ref.ref_type = ref.ref_id = None
+        return f"🗑️ Deshecho el cobro de {name} de {_money(amount)}. {_balance_text(customer)}"
     if ref.ref_type in ("sale", "close"):
         sale = await db.get(Sale, ref.ref_id)
         if sale is None or sale.tenant_id != ctx.tenant_id:

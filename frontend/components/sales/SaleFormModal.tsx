@@ -12,7 +12,7 @@ import { fetchPrices, usePriceLists, type ProductPrice } from "@/lib/price-lists
 import { PillSelect } from "@/components/ui/filters";
 import { ChargeSheet } from "@/components/sales/ChargeSheet";
 import { CustomerPicker } from "@/components/business/CustomerPicker";
-import { useCustomers, type Customer } from "@/lib/customers";
+import { reloadCustomers, useCustomers, type Customer } from "@/lib/customers";
 import ProductTour from "@/components/ProductTour";
 import { saleFormSteps } from "@/components/business/tours";
 import { FIELD } from "@/components/ui/form";
@@ -236,6 +236,9 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
       const body = buildSaleBody(d);
       if (editing) await api.patch(`/sales/${sale!.id}`, body);
       else await api.post("/sales", body);
+      // Lo que debe cada cliente se calcula en el backend: si la venta toca una
+      // cuenta, la lista en memoria queda vieja hasta que se vuelve a pedir.
+      if (d.customer_id || sale?.customer_id) void reloadCustomers();
       await onSaved();
     } catch (err) {
       setError(getErrorMessage(err, "No se pudo guardar la venta."));

@@ -13,7 +13,7 @@ const money = (v: number | string) => formatARS(v).replace(/,00$/, "");
 /**
  * Elegir a quién: buscar por nombre o crearlo en el mismo paso, sólo con el
  * nombre ("Crear «Juan»"). Nada que cargar antes: el teléfono y la lista se
- * ponen después en Clientes, si hacen falta.
+ * ponen después en Cuentas corrientes, si hacen falta.
  */
 export function CustomerPicker({ title = "¿A quién?", onPick, onClose }: {
   title?: string;

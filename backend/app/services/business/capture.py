@@ -50,7 +50,15 @@ _PHRASES = [
     (re.compile(r"\ben\s+total\b"), "total"),
     (re.compile(r"\bantes\s+de\s+ayer\b"), "anteayer"),
     (re.compile(r"\bc\s*/\s*u\b|\bcada\s+un[oa]\b"), " cu "),
+    # Cuenta corriente: "a cuenta de juan", "fiado", "cta cte". Un token, como un medio.
+    (re.compile(r"\b(?:a\s+cuenta|cuenta\s+corriente|cta\.?\s*cte\.?|fiad[oa]s?)\b"), " acuenta "),
 ]
+ACCOUNT = "acuenta"
+# "juan me pagó", "me transfirió juan": lo que paga un cliente. "pagué" (yo) es otra cosa.
+_PAID_ME = {"pago", "pagaron", "abono", "abonaron", "dio", "dieron", "transfirio", "transfirieron", "deposito", "devolvio"}
+COLLECT_VERBS = {"cobre", "cobramos", "cobraste"}
+# Lo que rodea al nombre de un cliente y no es parte de él.
+_CUSTOMER_NOISE = {"cuenta", ACCOUNT, "de", "del", "la", "el", "a", "le", "me", "su", "lo", "que", "debia", "debe"}
 USD_WORDS = {"usd", "u$s", "u$d", "dolares", "dolar", "verdes"}
 CONNECTORS = {",", "y", "e", "mas"}
 MONEY_PREPS = {"a", "por", "total", "x"}
@@ -90,6 +98,13 @@ _QUERY_RES = [
     re.compile(r"^cuant[oa]s?\s+(?P<term>.+?)\s+(?:hay|queda|quedan|tenemos|tengo)$"),
     re.compile(r"^cuant[oa]s?\s+(?:hay|queda|quedan|tenemos|tengo)\s+(?:de\s+)?(?P<term>.+)$"),
 ]
+# Lo que deben los clientes: "cuánto me debe juan", "quién me debe", "fiados".
+_DEBTS_RES = [
+    re.compile(r"^(?:quien(?:es)?|que)\s+(?:me\s+|nos\s+)?deben?$|^cuanto\s+(?:me\s+|nos\s+)?deben$"
+               r"|^(?:deudores|deudas|fiados?|cuentas?\s+corrientes?|cuentas?)$"),
+    re.compile(r"^cuanto\s+(?:me\s+|nos\s+)?debe\s+(?P<term>.+)$"),
+    re.compile(r"^(?:que|lo\s+que)\s+(?:me\s+|nos\s+)?debe\s+(?P<term>.+)$"),
+]
 
 
 @dataclass
@@ -112,6 +127,9 @@ class Intent:
     day_offset: int = 0
     term: str = ""                      # query / expense
     payee_term: str | None = None
+    # Cuenta corriente: una venta "a cuenta", un cobro ("collect") o lo que deben ("debts").
+    account: bool = False
+    customer_term: str | None = None
     counted: dict[str, Decimal] = field(default_factory=dict)  # close
     each: bool = False                  # "a 1500 c/u"
 
@@ -124,6 +142,8 @@ class _Parsed:
     day_offset: int = 0
     payee_term: str | None = None
     each: bool = False
+    account: bool = False
+    account_term: str | None = None     # "a cuenta de juan"
     words: list[str] = field(default_factory=list)  # lo suelto; "|" separa grupos
 
     @property
@@ -186,6 +206,8 @@ def _kind(tok: str) -> str:
         return "conn"
     if tok == "cu":
         return "each"
+    if tok == ACCOUNT:
+        return "account"
     if _number(tok) is not None:
         return "num"
     return "word"
@@ -278,6 +300,20 @@ def _scan(tokens: list[str], *, allow_payee: bool) -> _Parsed:
         elif kind == "each":
             out.each = True
             i += 1
+        elif kind == "account":
+            # "a cuenta de juan": el nombre va hasta la plata, un medio o un conector.
+            out.account = True
+            out.words.append("|")
+            i += 1
+            if i < n and tokens[i] in ("de", "del", "a", "para") and i + 1 < n and _kind(tokens[i + 1]) == "word":
+                words, i = [], i + 1
+                while i < n and _kind(tokens[i]) == "word" and tokens[i] not in _BEFORE_METHOD:
+                    if tokens[i] in MONEY_PREPS and i + 1 < n and _kind(tokens[i + 1]) == "num":
+                        break
+                    words.append(tokens[i])
+                    i += 1
+                out.account_term = customer_name(words)
+            last_was_amount = False
         elif tok in _BEFORE_METHOD and nxt is not None and _kind(nxt) == "method":
             i += 1
         elif tok in MONEY_PREPS and nxt is not None and _kind(nxt) == "num":
@@ -304,6 +340,8 @@ def _scan(tokens: list[str], *, allow_payee: bool) -> _Parsed:
                 after = tokens[i + 1] if i + 1 < n else None
                 if words and t in NUMBER_WORDS and _is_qty(tokens, i):
                     break                              # "3 empanadas una coca"
+                if allow_payee and t == "a" and after is not None and _kind(after) == "word":
+                    break                              # "12 coca a juan": a quién, no el producto
                 if after is not None and t in MONEY_PREPS | _BEFORE_METHOD and _kind(after) in ("num", "method"):
                     break
                 words.append(t)
@@ -322,6 +360,29 @@ def _scan(tokens: list[str], *, allow_payee: bool) -> _Parsed:
             last_was_amount = False
             i += 1
     return out
+
+
+def customer_name(words: list[str]) -> str | None:
+    """Las palabras de un nombre de cliente, sin lo que lo rodea ("la cuenta de juan" → "juan")."""
+    w = [x for x in words if x != "|"]
+    while w and w[0] in _CUSTOMER_NOISE:
+        w = w[1:]
+    while w and w[-1] in _CUSTOMER_NOISE:
+        w = w[:-1]
+    return " ".join(w) or None
+
+
+def _collect(before: list[str], after: list[str], day: int) -> Intent | None:
+    """Un cliente pagó lo que debía: "juan me pagó 5 lucas", "cobré 5000 a juan"."""
+    parsed = _scan(after, allow_payee=True)
+    if parsed.items:
+        return None   # "cobré 3 empanadas": eso es una venta
+    name = customer_name(before) or parsed.payee_term or parsed.account_term or customer_name(
+        [w for w in parsed.words if w != "|"])
+    return Intent(
+        op="collect", amount=parsed.amount, method=parsed.single_method, customer_term=name,
+        day_offset=parsed.day_offset or day,
+    )
 
 
 def _close(tokens: list[str]) -> Intent | None:
@@ -418,6 +479,11 @@ def parse_business_text(text: str) -> Intent | None:
     raw = fold_text(text or "").lstrip("¿¡").rstrip("?!. ").strip()
     if not raw:
         return None
+    for rx in _DEBTS_RES:
+        m = rx.match(raw)
+        if m:
+            term = m.groupdict().get("term")
+            return Intent(op="debts", customer_term=customer_name(_tokens(term)) if term else None)
     for rx in _QUERY_RES:
         m = rx.match(raw)
         if m:
@@ -429,12 +495,31 @@ def parse_business_text(text: str) -> Intent | None:
     if not tokens or any(_kind(t) == "usd" for t in tokens):
         return None
     day = 0
+    while tokens and tokens[0] in DATES:
+        day = DATES[tokens[0]]
+        tokens = tokens[1:]
+    # "juan me pagó 5000", "me transfirió juan 3 lucas", "juan pagó lo que debía".
+    # Va antes de sacar el "me" del principio: "me pagó" no es "pagué".
+    for k, tok in enumerate(tokens):
+        if tok not in _PAID_ME:
+            continue
+        if k >= 1 and tokens[k - 1] in ("me", "nos"):
+            return _collect(tokens[:k - 1], tokens[k + 1:], day)
+        if k >= 1 and all(_kind(t) == "word" and t not in _LEAD and t not in VERBS for t in tokens[:k]):
+            return _collect(tokens[:k], tokens[k + 1:], day)
+        break
     while tokens and (tokens[0] in DATES or tokens[0] in _LEAD):
         day = DATES.get(tokens[0], day)
         tokens = tokens[1:]
     if not tokens:
         return None
     verb, rest = tokens[0], tokens[1:]
+    if ACCOUNT in tokens and verb not in VERBS and verb not in CLOSE_VERBS and verb != "stock":
+        verb, rest = "vendi", tokens          # "fiado a marta 2 cocas", "3 empanadas 4500 a cuenta de juan"
+    if verb in COLLECT_VERBS:
+        return _collect([], rest, day)
+    if verb in ("fie", "fiamos"):           # "le fié 3 empanadas a juan"
+        verb, rest = "vendi", rest + [ACCOUNT]
 
     if verb == "stock":
         return Intent(op="query", term=" ".join(_strip(rest)))
@@ -448,7 +533,8 @@ def parse_business_text(text: str) -> Intent | None:
         marked = _marked_sale(tokens, day)
         return marked if marked is not None else _verbless(tokens, day)
 
-    parsed = _scan(rest, allow_payee=op in ("purchase", "pay"))
+    # En una venta a cuenta, "a juan" es el cliente.
+    parsed = _scan(rest, allow_payee=op in ("purchase", "pay") or (op == "sale" and ACCOUNT in rest))
     day = parsed.day_offset or day
     common = dict(amount=parsed.amount, method=parsed.single_method, payments=parsed.payments,
                   day_offset=day, each=parsed.each)
@@ -457,6 +543,9 @@ def parse_business_text(text: str) -> Intent | None:
         items = parsed.items or [Item(qty=Decimal(1), term=g) for g in _groups(parsed.words)]
         if not items and parsed.amount is None:
             return None
+        if parsed.account:
+            return Intent(op="sale", items=items, account=True,
+                          customer_term=parsed.account_term or parsed.payee_term, **common)
         return Intent(op="sale", items=items, **common)
     if op == "purchase":
         if parsed.items:

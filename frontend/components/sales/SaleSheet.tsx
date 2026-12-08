@@ -9,7 +9,7 @@ import { EntrySheet, SheetActions, SheetRow } from "@/components/movimientos/Ent
 import { saleTime } from "@/components/sales/SaleRow";
 import { usePaymentMethods } from "@/lib/payment-methods";
 import { type Product, type Sale } from "@/lib/sales";
-import { useCustomers } from "@/lib/customers";
+import { reloadCustomers, useCustomers } from "@/lib/customers";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 
@@ -34,6 +34,7 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
   const remove = async () => {
     try {
       await api.delete(`/sales/${sale.id}`);
+      if (sale.customer_id) void reloadCustomers();
       await onDeleted();
     } catch (err) {
       setError(getErrorMessage(err, "No se pudo eliminar. Probá de nuevo."));

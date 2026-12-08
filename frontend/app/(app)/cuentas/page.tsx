@@ -17,15 +17,16 @@ import api from "@/lib/api";
 import { EmptyState, SCREEN_TITLE } from "@/components/business/ui";
 import { CustomerFormModal } from "@/components/business/CustomerFormModal";
 import { CustomerSheet } from "@/components/business/CustomerSheet";
-import { useCustomers, type Customer } from "@/lib/customers";
+import { reloadCustomers, useCustomers, type Customer } from "@/lib/customers";
 
 const money = (v: number | string) => formatARS(v).replace(/,00$/, "");
 
 /**
- * Clientes y su cuenta corriente. Primero los que tienen algo vencido, después
+ * Cuentas corrientes: lo que te deben los clientes (fiado o a pagar en una fecha).
+ * Primero los que tienen algo vencido, después
  * los que deben, y al final los que están al día. Se cobra desde la ficha.
  */
-export default function ClientesPage() {
+export default function CuentasPage() {
   useAmountsHidden();
   const { appUser } = useAuth();
   const reaccionar = useReaccion();
@@ -39,6 +40,9 @@ export default function ClientesPage() {
   const [editing, setEditing] = useState<Customer | null>(null);
   useNuevo(() => setCreating(true), "nuevo");
   const canEdit = !isEmployee(appUser);
+  // Siempre fresca al entrar: otro celular, el bot o el conector pueden haber
+  // cargado una venta a cuenta o un cobro desde la última vez.
+  useEffect(() => { void reloadCustomers(); }, []);
 
   const loadArchived = () => {
     api.get<Customer[]>("/customers?include_inactive=true")
@@ -59,11 +63,11 @@ export default function ClientesPage() {
   return (
     <div className="space-y-3 md:space-y-5 md:pb-16">
       <div>
-        <h1 className={SCREEN_TITLE}>Clientes</h1>
+        <h1 className={SCREEN_TITLE}>Cuentas corrientes</h1>
         <p className="mt-0.5 text-[15px] leading-snug text-muted-foreground">
           {owed > 0
             ? <>Te deben <span className="font-semibold text-foreground tabular-nums" data-testid="customers-owed">{money(owed)}</span>{overdue > 0 && <>, <span className="text-destructive font-medium tabular-nums">{money(overdue)} vencido</span></>}.</>
-            : "Lo que se llevan a cuenta y lo que te pagan."}
+            : "Lo que te llevan fiado o a cuenta, y lo que te van pagando."}
         </p>
       </div>
 
@@ -84,8 +88,8 @@ export default function ClientesPage() {
         </div>
       ) : customers.length === 0 ? (
         <EmptyState
-          text="Todavía no tenés clientes. Se crean al vender: en Cobrar, elegí «A cuenta» y escribí el nombre. También podés agregarlos acá."
-          action="Agregar cliente" onAction={() => setCreating(true)} />
+          text="Todavía nadie te debe nada. Cuando alguien se lleve algo fiado, en Cobrar elegí «A cuenta» y escribí su nombre. También podés anotar un cliente acá."
+          action="Anotar un cliente" onAction={() => setCreating(true)} />
       ) : visible.length === 0 ? (
         <EmptyState text={`Ningún cliente se llama «${search.trim()}».`} />
       ) : (

@@ -626,7 +626,7 @@ test("medios de pago: uno propio se ofrece al cobrar y uno apagado no", async ({
   }
 });
 
-test("cuenta corriente: una venta a cuenta se cobra después en Clientes y queda al día", async ({ page, request }) => {
+test("cuenta corriente: una venta a cuenta se cobra después en Cuentas corrientes y queda al día", async ({ page, request }) => {
   const stamp = Date.now();
   const day = businessToday();
   const name = `E2E Cliente ${stamp}`;
@@ -656,9 +656,14 @@ test("cuenta corriente: una venta a cuenta se cobra después en Clientes y queda
     const summary: { tickets: { id: number; customer_id: number | null }[] } = await a.get(`/sales/day/${day}`);
     made.sale = summary.tickets.find(t => t.customer_id === c.id)?.id ?? 0;
 
-    // 2. Cobrar en Clientes: el monto viene con lo que debe.
-    await page.goto("/clientes");
-    await page.getByTestId("customer-row").filter({ hasText: name }).click();
+    // 2. Cobrar en Cuentas corrientes: el monto viene con lo que debe.
+    // Navegando dentro de la app (sin recargar), la lista ya trae la deuda y el
+    // vencimiento: antes quedaba "Al día" hasta abrir la ficha.
+    await page.locator("aside nav").getByRole("link", { name: "Cuentas corrientes" }).click();
+    const row = page.getByTestId("customer-row").filter({ hasText: name });
+    await expect(row).toContainText("2.500");
+    await expect(row).toContainText("Vence el");
+    await row.click();
     const sheet = page.getByTestId("customer-sheet");
     await expect(sheet.getByTestId("customer-balance")).toHaveText(/2\.500$/);
     await sheet.getByRole("button", { name: "Cobrar" }).click();

@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 // Mismo criterio que smoke.spec.ts: cada ruta pinta el layout en vez de rebotar
 // o caer en un error. Las rutas de un negocio son otras que las del hogar (ver
 // lib/account.ts), por eso tienen su propia lista.
-const ROUTES = ["/dashboard", "/ventas", "/expenses", "/productos", "/precios", "/clientes", "/proveedores", "/tarjetas", "/calendario", "/settings"];
+const ROUTES = ["/dashboard", "/ventas", "/expenses", "/productos", "/precios", "/cuentas", "/proveedores", "/tarjetas", "/calendario", "/settings"];
 
 for (const route of ROUTES) {
   test(`negocio: ${route} renders the authenticated layout`, async ({ page }) => {

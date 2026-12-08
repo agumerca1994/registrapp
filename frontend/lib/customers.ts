@@ -46,7 +46,7 @@ export interface AccountEntry {
 }
 
 // En memoria por carga, como los medios de pago: la venta, el cobro y la
-// pantalla de Clientes leen la misma lista y `reloadCustomers` los repinta.
+// pantalla de Cuentas corrientes leen la misma lista y `reloadCustomers` los repinta.
 let cache: Customer[] | null = null;
 let inflight: Promise<void> | null = null;
 const listeners = new Set<() => void>();

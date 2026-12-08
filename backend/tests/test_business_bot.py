@@ -257,3 +257,85 @@ async def test_an_employee_sells_and_counts_but_does_not_buy(db):
     assert "Pedile al dueño" in await _say(db, "hice 10 flanes", EMPLOYEE)
     assert await _count(db, ExpenseEntry) == 0
     assert await _count(db, Sale) == 1
+
+
+# ── Cuenta corriente ───────────────────────────────────────────────────────────
+
+async def test_a_sale_on_account_creates_the_customer_and_does_not_add_to_the_day(db):
+    from app.models.business import Customer
+    await _rotiseria(db)
+    reply = await _say(db, "vendí 2 empanadas a cuenta de Juan")
+    assert reply.startswith("No tengo anotado a «Juan». ¿Lo anoto como cliente nuevo?")
+    assert await _count(db, Sale) == 0
+
+    reply = await _say(db, "1")
+    assert reply.startswith("✅ Venta de hoy: 2 Empanada de carne · $3.000 a cuenta de Juan (cliente nuevo)")
+    assert "No suma a la caja de hoy" in reply and "Ahora debe $3.000." in reply
+    sale = await db.scalar(select(Sale))
+    assert sale.payments[0].method == "a_cuenta"
+    assert (await db.scalar(select(Customer))).name == "Juan"
+    # El ingreso del día no la cuenta: entra cuando paga.
+    assert (await sales.day_summary(db, 1, business_today())).total == 0
+
+    # Un segundo fiado al mismo cliente lo encuentra solo.
+    reply = await _say(db, "fiado a juan 1 coca")
+    assert "$2.500 a cuenta de Juan" in reply and "Ahora debe $5.500." in reply
+
+
+async def test_a_customer_pays_by_chat_asks_the_amount_and_undo_takes_it_back(db):
+    from app.services.business import customers
+    await _rotiseria(db)
+    juan = await customers.create_customer(db, 1, name="Juan Pérez")
+    await sales.create_ticket(
+        db, tenant_id=1, user_id=1, sale_date=business_today(), lines=[],
+        payments=[SalePaymentIn(method="a_cuenta", amount=D(8000))], customer_id=juan.id,
+    )
+    await db.commit()
+
+    reply = await _say(db, "Juan me pagó 5 lucas mp")
+    assert reply.startswith("✅ Cobro de hoy: Juan Pérez te pagó $5.000 en Mercado Pago. Ahora debe $3.000.")
+    assert (await sales.day_summary(db, 1, business_today())).total == D(5000)
+
+    reply = await _say(db, "deshacer")
+    assert reply.startswith("🗑️ Deshecho el cobro de Juan Pérez de $5.000. Ahora debe $8.000.")
+
+    reply = await _say(db, "cobré a juan")
+    assert reply.startswith("¿Cuánto te pagó Juan Pérez (debe $8.000)?")
+    reply = await _say(db, "8000")
+    assert "Quedó al día." in reply
+
+    assert await _say(db, "cuánto me debe juan?") == "Juan Pérez está al día."
+    assert await _say(db, "quién me debe") == "Nadie te debe nada."
+
+
+async def test_who_owes_lists_and_an_unknown_payer_is_not_created(db):
+    from app.services.business import customers
+    await _rotiseria(db)
+    for name, amount in (("Marta", 4000), ("Don Ramón", 1500)):
+        c = await customers.create_customer(db, 1, name=name)
+        await sales.create_ticket(
+            db, tenant_id=1, user_id=1, sale_date=business_today(), lines=[],
+            payments=[SalePaymentIn(method="a_cuenta", amount=D(amount))], customer_id=c.id,
+        )
+    await db.commit()
+    reply = await _say(db, "quién me debe?")
+    assert reply == "Te deben $5.500:\n• Marta: $4.000\n• Don Ramón: $1.500"
+
+    reply = await _say(db, "pedro me pagó 2000")
+    assert reply.startswith("No tengo anotado a «Pedro». Te deben: Marta y Don Ramón.")
+
+    reply = await _say(db, "me pagaron 2000")
+    assert reply.startswith("¿Quién te pagó?\n1. Marta\n2. Don Ramón")
+    reply = await _say(db, "Marta")
+    assert reply.startswith("✅ Cobro de hoy: Marta te pagó $2.000 en efectivo. Ahora debe $2.000.")
+
+
+async def test_an_employee_sells_on_account_and_collects(db):
+    from app.services.business import customers
+    await _rotiseria(db)
+    await customers.create_customer(db, 1, name="Juan")
+    await db.commit()
+    reply = await _say(db, "vendí 1 coca a cuenta de juan", user=EMPLOYEE)
+    assert "$2.500 a cuenta de Juan" in reply
+    reply = await _say(db, "juan me pagó 2500", user=EMPLOYEE)
+    assert "Quedó al día." in reply
