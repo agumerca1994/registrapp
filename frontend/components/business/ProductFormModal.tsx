@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ScanBarcode } from "lucide-react";
+import { ChevronDown, ScanBarcode } from "lucide-react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
 import { cleanCode, generateEan13 } from "@/lib/barcode";
 import { formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
 import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { BarcodeScanner } from "@/components/business/BarcodeScanner";
 import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
+import { GLASS_MENU } from "@/components/business/ui";
 import { usePhotoUrl } from "@/lib/product-photo";
 import { listPrice, usePriceLists } from "@/lib/price-lists";
 import type { Product } from "@/lib/sales";
@@ -175,22 +177,41 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
 }
 
 
-/** Cuánto queda el producto en cada lista con este costo. Los precios fijos de
- *  un producto se ven y se cambian en Precios. */
+/** "Ver los precios de venta": un flotante con lo que queda el producto en cada
+ *  lista con este costo. Escrito en línea no se leía con muchas listas. Los
+ *  precios fijos de un producto se ven y se cambian en Precios. */
 function ListPreview({ cost }: { cost: number | null }) {
   const { lists } = usePriceLists();
   if (cost === null || !(cost > 0) || lists.length === 0) return undefined;
+  const money = (n: number) => formatARS(n).replace(/,00$/, "");
   return (
-    <p className="mt-1 text-sm text-[#4A4658]" data-testid="list-preview">
-      {lists.map((l, i) => {
-        const v = listPrice(cost, l.markup_pct, l.rounding);
-        return (
-          <span key={l.id}>
-            {i > 0 && " · "}
-            {l.name} <span className="tabular-nums font-medium text-foreground">{v === null ? "—" : formatARS(v).replace(/,00$/, "")}</span>
-          </span>
-        );
-      })}
-    </p>
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>
+        <button type="button" className="mt-1 -ml-1 inline-flex items-center gap-1 min-h-[36px] px-1 text-sm font-semibold text-[#3B2FB3]">
+          Ver los precios de venta <ChevronDown className="w-3.5 h-3.5" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={6} collisionPadding={12} data-testid="list-preview"
+          className={`${GLASS_MENU} !w-72 !z-[70] max-h-[min(50vh,360px)] overflow-y-auto`}>
+          <DropdownMenu.Label className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
+            Con costo {money(cost)}
+          </DropdownMenu.Label>
+          {lists.map(l => {
+            const v = listPrice(cost, l.markup_pct, l.rounding);
+            return (
+              <div key={l.id} className="flex items-center justify-between gap-3 min-h-[40px] px-3 text-[15px]">
+                <span className="min-w-0 truncate text-foreground">
+                  {l.name}
+                  {l.is_default && <span className="ml-1.5 text-xs text-muted-foreground">predeterminada</span>}
+                </span>
+                <span className="shrink-0 tabular-nums font-semibold text-foreground">{v === null ? "—" : money(v)}</span>
+              </div>
+            );
+          })}
+          <p className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">Sin contar precios fijos: esos están en Precios.</p>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
