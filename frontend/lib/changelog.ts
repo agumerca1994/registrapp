@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.13.3",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: Tarjetas ya no aparece en el menú ni en el +, y un egreso ya no pregunta si fue con tarjeta. Lo que ya habías cargado con tarjeta sigue en Egresos.",
+    ],
+  },
+  {
     version: "1.13.2",
     date: "2026-12-08",
     notes: [

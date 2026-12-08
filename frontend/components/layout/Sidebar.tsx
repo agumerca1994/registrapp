@@ -15,6 +15,7 @@ import api from "@/lib/api";
 import { cn, formatUSD } from "@/lib/utils";
 import { ArrowDownUp, ArrowLeftRight, BarChart3, CalendarDays, Contact, CreditCard, Landmark, LayoutDashboard, MoreHorizontal, Package, Plus, Settings, ShoppingBag, Tag, Target, TrendingDown, TrendingUp, Users2 } from "lucide-react";
 import { isBusiness, isEmployee } from "@/lib/account";
+import { features } from "@/lib/features";
 import { AddSheet } from "@/components/layout/AddSheet";
 import { GoogleAvatar } from "@/components/account/GoogleAvatar";
 import { useOverlay } from "@/lib/overlay";
@@ -61,7 +62,8 @@ const BUSINESS_NAV: NavItem[] = [
   { href: "/productos", label: "Productos", icon: Package },
   { href: "/precios", label: "Precios", icon: Tag },
   { href: "/proveedores", label: "Proveedores y empleados", short: "Proveedores", icon: Contact },
-  { href: "/tarjetas", label: "Tarjetas", icon: CreditCard },
+  // Apagadas por flag: a un comercio no le sirven (lib/features.ts).
+  ...(features.businessCards ? [{ href: "/tarjetas", label: "Tarjetas", icon: CreditCard }] : []),
   { href: "/calendario", label: "Calendario de pagos", icon: CalendarDays },
   { href: "/settings", label: "Configuración", icon: Settings },
 ];

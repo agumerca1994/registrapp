@@ -10,6 +10,7 @@ import { getErrorMessage, pickCategoryColor } from "@/lib/utils";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions, SheetSwitch } from "@/components/movimientos/FormSheet";
 import { FIELD, FieldLabel, SegmentedToggle, SelectField } from "@/components/ui/form";
 import { isBusiness } from "@/lib/account";
+import { features } from "@/lib/features";
 import type { Payee } from "@/components/business/types";
 import ProductTour from "@/components/ProductTour";
 import { EXPENSE_BUSINESS_STEPS } from "@/components/business/tours";
@@ -75,9 +76,11 @@ export default function ExpenseFormModal({
     ? { type: "self", user_id: appUser.id, member_name: appUser.display_name || appUser.email, contact: "", amount: "" }
     : null, [appUser]);
 
-  const [draft, setDraft] = useState<ExpenseDraft>(
-    () => initial ?? newDraft(format(new Date(), "yyyy-MM-dd"), selfRow()),
-  );
+  const [draft, setDraft] = useState<ExpenseDraft>(() => {
+    const d = initial ?? newDraft(format(new Date(), "yyyy-MM-dd"), selfRow());
+    // Un link del bot con "pago=tarjeta" no puede dejar elegida una opción escondida.
+    return business && !features.businessCards && d.pay === "card" ? { ...d, pay: "cash" } : d;
+  });
   const [cardsState, setCardsState] = useState<CardsState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -243,6 +246,8 @@ export default function ExpenseFormModal({
 
             {create && (
               <>
+                {/* Un negocio sin tarjetas (lib/features.ts) no elige cómo pagó: es efectivo o débito. */}
+                {(!business || features.businessCards) && (
                 <MotionList className="space-y-2 pt-1">
                   <FieldLabel>Pago</FieldLabel>
                   <SegmentedToggle
@@ -258,6 +263,7 @@ export default function ExpenseFormModal({
                     <CardPaymentSection draft={draft} set={set} cardsState={cardsState} onRetry={loadCards} />
                   )}
                 </MotionList>
+                )}
 
                 {/* Recurrente: nace confirmado y el mes siguiente queda a confirmar
                     con este monto. Con cuotas o compartido no se puede (todavía). */}
