@@ -182,7 +182,10 @@ class ProductPriceChange(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
-    field: Mapped[str] = mapped_column(String(6))  # costo | precio
+    field: Mapped[str] = mapped_column(String(6))  # costo | precio | lista
+    # Con field = "lista", el precio fijo del producto en esta lista.
+    price_list_id: Mapped[int | None] = mapped_column(
+        ForeignKey("price_lists.id", ondelete="CASCADE"), nullable=True)
     old_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     new_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     source: Mapped[str] = mapped_column(String(8))  # manual | masivo | compra

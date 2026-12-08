@@ -22,7 +22,8 @@ export type ProductAction = "entro" | "ajustar" | "historial" | "editar";
 
 interface PriceChange {
   id: number;
-  field: "costo" | "precio";
+  field: "costo" | "precio" | "lista";
+  list_name?: string | null;
   old_value: string | null;
   new_value: string | null;
   source: "manual" | "masivo" | "compra";
@@ -244,7 +245,7 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
                       <div key={c.id} className="py-2">
                         <div className="flex items-baseline justify-between gap-3 text-[15px]">
                           <span className="text-foreground">
-                            {c.field === "precio" ? "Precio" : "Costo"}
+                            {c.field === "lista" ? `Fijo en ${c.list_name ?? "una lista"}` : c.field === "precio" ? "Precio" : "Costo"}
                             <span className="text-muted-foreground"> · {format(parseISO(`${c.created_at}Z`), "d MMM yyyy", { locale: es }).replace(".", "")}</span>
                           </span>
                           <span className="shrink-0 tabular-nums font-medium">

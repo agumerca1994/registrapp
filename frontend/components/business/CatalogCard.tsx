@@ -98,7 +98,6 @@ export function CatalogCard({ list, products, prices, onChanged }: {
         </>
       ) : (
         <>
-          <p className="mt-1 text-sm text-muted-foreground break-all">{catalogUrl(list.catalog_token!)}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <CopyPill primary label="Copiar mensaje" value={catalogMessage(list, products, prices)} testId="catalog-copy-message" />
             <CopyPill label="Copiar link" value={catalogUrl(list.catalog_token!)} />
