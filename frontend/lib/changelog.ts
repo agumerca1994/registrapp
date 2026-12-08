@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.18.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: lo que vence de las cuentas corrientes aparece en el Calendario, con un punto ámbar el día que te tienen que pagar y cuánto falta. Tocalo y abre la ficha del cliente.",
+      "Negocio: cuando el cliente paga, el vencimiento sale solo del calendario.",
+    ],
+  },
+  {
     version: "1.17.0",
     date: "2026-12-08",
     notes: [

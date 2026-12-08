@@ -137,3 +137,24 @@ async def test_archive_only_without_balance_and_payment_is_idempotent(db):
     assert juan.is_active is False
     with pytest.raises(HTTPException):
         await customers.create_customer(db, 1, name="juan")  # el nombre sigue tomado
+
+
+async def test_due_dates_for_the_calendar(db, monkeypatch):
+    monkeypatch.setattr(customers, "business_today", lambda: date(2026, 10, 20))
+    juan = await customers.create_customer(db, 1, name="Juan")
+    marta = await customers.create_customer(db, 1, name="Marta")
+    await ticket(db, customer_id=juan.id, due_date=date(2026, 10, 15), a_cuenta="1000")
+    await ticket(db, day=NEXT, customer_id=juan.id, due_date=date(2026, 10, 25), a_cuenta="2000")
+    await ticket(db, day=NEXT, customer_id=juan.id, due_date=date(2026, 10, 25), a_cuenta="500")
+    await ticket(db, customer_id=marta.id, due_date=date(2026, 11, 2), a_cuenta="700")
+    await ticket(db, customer_id=marta.id, a_cuenta="300")  # sin vencimiento: no va al calendario
+    # Juan pagó 1200: cancela la del 15 y 200 de la del 25.
+    await customers.record_payment(db, juan, user_id=1, amount=Decimal(1200), method="efectivo", pay_date=NEXT)
+
+    october = await customers.due_in_month(db, 1, 2026, 10)
+    assert [(r["name"], r["due_date"], r["amount"], r["overdue"]) for r in october] == [
+        ("Juan", date(2026, 10, 25), Decimal(2300), False),
+    ]
+    november = await customers.due_in_month(db, 1, 2026, 11)
+    assert [(r["name"], r["amount"]) for r in november] == [("Marta", Decimal(700))]
+    assert await customers.due_in_month(db, 1, 2026, 12) == []

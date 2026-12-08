@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import Actor, assert_staff_day, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import (
-    CustomerAccountOut, CustomerCreate, CustomerOut, CustomerPaymentIn, CustomerPaymentOut, CustomerUpdate,
+    CustomerAccountOut, CustomerCreate, CustomerDueOut, CustomerOut, CustomerPaymentIn, CustomerPaymentOut, CustomerUpdate,
 )
 from app.services import clock
 from app.services.business import customers as service
@@ -22,6 +22,17 @@ async def list_customers(
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_customers(db, actor.user.tenant_id, include_inactive=include_inactive)
+
+
+@router.get("/due", response_model=list[CustomerDueOut])
+async def due_in_month(
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    actor: Actor = Depends(get_staff_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lo que vence ese mes y todavía no se cobró, por cliente y día."""
+    return await service.due_in_month(db, actor.user.tenant_id, year, month)
 
 
 @router.post("", response_model=CustomerOut, status_code=status.HTTP_201_CREATED)

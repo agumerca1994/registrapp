@@ -676,6 +676,23 @@ test("cuenta corriente: una venta a cuenta se cobra después en Cuentas corrient
     const summary: { tickets: { id: number; customer_id: number | null }[] } = await a.get(`/sales/day/${day}`);
     made.sale = summary.tickets.find(t => t.customer_id === c.id)?.id ?? 0;
 
+    // 1b. El vencimiento aparece en el calendario y lleva a la ficha del cliente.
+    const due = c.next_due!;
+    const now = new Date();
+    await page.goto("/calendario");
+    if (due.slice(0, 7) !== `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`) {
+      await page.getByRole("button", { name: "Mes siguiente" }).click();
+    }
+    const dueDay = new Date(`${due}T12:00:00`);
+    const monthName = dueDay.toLocaleString("es-AR", { month: "long" });
+    await page.getByRole("button", { name: new RegExp(`^${dueDay.getDate()} de ${monthName}`) }).click();
+    const event = page.getByRole("link").filter({ hasText: name });
+    await expect(event).toContainText("Cuenta corriente");
+    await expect(event).toContainText("2.500");
+    await event.click();
+    await expect(page.getByTestId("customer-sheet").getByTestId("customer-balance")).toHaveText(/2\.500$/);
+    await page.goto("/ventas");
+
     // 2. Cobrar en Cuentas corrientes: el monto viene con lo que debe.
     // Navegando dentro de la app (sin recargar), la lista ya trae la deuda y el
     // vencimiento: antes quedaba "Al día" hasta abrir la ficha.
@@ -692,6 +709,10 @@ test("cuenta corriente: una venta a cuenta se cobra después en Cuentas corrient
     await sheet.getByRole("button", { name: "Guardar el pago" }).click();
     await expect(sheet.getByTestId("customer-balance")).toHaveText("Al día");
     await expect(sheet.getByTestId("account-entry")).toHaveCount(2);
+
+    // Cobrado, ya no hay nada que recordar ese mes.
+    expect(await a.get(`/customers/due?year=${due.slice(0, 4)}&month=${Number(due.slice(5, 7))}`))
+      .not.toContainEqual(expect.objectContaining({ customer_id: c.id }));
 
     // 3. Al día, se archiva desde la ficha y sale de la lista.
     await sheet.getByTestId("customer-archive").click();

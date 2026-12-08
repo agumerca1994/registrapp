@@ -11,6 +11,8 @@ import { Plus, Trash2 } from "lucide-react";
 import type { Step } from "react-joyride";
 
 import api from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { isBusiness } from "@/lib/account";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { cn, getErrorMessage } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
@@ -79,8 +81,17 @@ interface PendingRecurrence {
   overdue: boolean;
 }
 
+/** Lo que un cliente tiene que pagar ese día y todavía no pagó. */
+interface CustomerDue {
+  customer_id: number;
+  name: string;
+  due_date: string;
+  amount: number | string;
+  overdue: boolean;
+}
+
 interface DayEvent {
-  kind: "closing" | "due" | "reminder" | "recurring";
+  kind: "closing" | "due" | "reminder" | "recurring" | "account";
   label: string;
   amount?: number;
   amountUsd?: number;
@@ -100,6 +111,8 @@ function EventDot({ kind, inverted = false }: { kind: DayEvent["kind"]; inverted
       kind === "reminder" && (inverted ? "bg-[#B9B2FF]" : "bg-primary"),
       // Vacío y violeta: un gasto recurrente que ya suma pero falta confirmar.
       kind === "recurring" && (inverted ? "text-[#B9B2FF]" : "text-primary") + " shadow-[inset_0_0_0_1.25px_currentColor]",
+      // Ámbar: lo que te tienen que pagar, el color de "pendiente" en la app.
+      kind === "account" && (inverted ? "bg-amber-300" : "bg-amber-500"),
     )} />
   );
 }
@@ -267,6 +280,9 @@ export default function CalendarioPage() {
   const [statements, setStatements] = useState<StatementCal[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [recurring, setRecurring] = useState<PendingRecurrence[]>([]);
+  const [dues, setDues] = useState<CustomerDue[]>([]);
+  const { appUser } = useAuth();
+  const business = isBusiness(appUser);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   // Starts on today: the day the user is standing on is the one they came to
@@ -278,17 +294,20 @@ export default function CalendarioPage() {
     setLoading(true);
     const year = month.getFullYear();
     const m = month.getMonth() + 1;
-    const [stRes, remRes, recRes] = await Promise.allSettled([
+    const [stRes, remRes, recRes, dueRes] = await Promise.allSettled([
       api.get("/credit-cards/statements/calendar", { params: { year, month: m } }),
       api.get("/reminders", { params: { year, month: m } }),
       api.get("/recurrences/pending", { params: { year, month: m } }),
+      // Los vencimientos de cuentas corrientes salen de las ventas a cuenta: un cobro los saca solo.
+      business ? api.get<CustomerDue[]>("/customers/due", { params: { year, month: m } }) : Promise.resolve({ data: [] as CustomerDue[] }),
     ]);
     setStatements(stRes.status === "fulfilled" ? stRes.value.data : []);
     setReminders(remRes.status === "fulfilled" ? remRes.value.data : []);
     setRecurring(recRes.status === "fulfilled" ? recRes.value.data : []);
-    setFailed(stRes.status === "rejected" || remRes.status === "rejected" || recRes.status === "rejected");
+    setDues(dueRes.status === "fulfilled" ? dueRes.value.data : []);
+    setFailed([stRes, remRes, recRes, dueRes].some(r => r.status === "rejected"));
     setLoading(false);
-  }, [month]);
+  }, [month, business]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -337,6 +356,17 @@ export default function CalendarioPage() {
           href: p.card_id && p.statement_id
             ? `/tarjetas/${p.card_id}/${p.statement_id}?item=${p.item_id}`
             : `/expenses?mes=${p.date.slice(0, 7)}&abrir=${p.entry_id}`,
+        });
+      }
+    }
+    for (const d of dues) {
+      if (isSameDay(parseISO(d.due_date), day)) {
+        events.push({
+          kind: "account",
+          label: d.name,
+          sub: d.overdue ? "Cuenta corriente, ya vencido" : "Cuenta corriente, vence",
+          amount: Number(d.amount),
+          href: `/cuentas?abrir=${d.customer_id}`,
         });
       }
     }
@@ -435,6 +465,7 @@ export default function CalendarioPage() {
           <span className="flex items-center gap-1.5"><EventDot kind="due" /> Vencimiento</span>
           <span className="flex items-center gap-1.5"><EventDot kind="reminder" /> Recordatorio</span>
           {recurring.length > 0 && <span className="flex items-center gap-1.5"><EventDot kind="recurring" /> A confirmar</span>}
+          {dues.length > 0 && <span className="flex items-center gap-1.5"><EventDot kind="account" /> Te pagan</span>}
         </div>
       </Card>
 
