@@ -158,3 +158,46 @@ async def test_due_dates_for_the_calendar(db, monkeypatch):
     november = await customers.due_in_month(db, 1, 2026, 11)
     assert [(r["name"], r["amount"]) for r in november] == [("Marta", Decimal(700))]
     assert await customers.due_in_month(db, 1, 2026, 12) == []
+
+
+async def test_morning_push_for_what_is_due_today(db, monkeypatch):
+    from app.models.user import User, UserRole
+    from app.services import push
+    from app.services.business import due_push
+
+    today = date(2026, 10, 20)
+    monkeypatch.setattr(customers, "business_today", lambda: today)
+    monkeypatch.setattr(due_push, "business_today", lambda: today)
+    sent: list[tuple[list[int], str, str, str]] = []
+
+    async def fake_send(db, user_ids, *, title, body, path="/shared"):
+        sent.append((sorted(user_ids), title, body, path))
+        return 1
+    monkeypatch.setattr(push, "send_to_users", fake_send)
+
+    owner = User(firebase_uid="o", tenant_id=1, email="o@example.com", role=UserRole.admin)
+    partner = User(firebase_uid="p", tenant_id=1, email="p@example.com", role=UserRole.member)
+    employee = User(firebase_uid="e", tenant_id=1, email="e@example.com", role=UserRole.employee)
+    db.add_all([owner, partner, employee])
+    await db.flush()
+    juan = await customers.create_customer(db, 1, name="Juan")
+    marta = await customers.create_customer(db, 1, name="Marta")
+    await ticket(db, customer_id=juan.id, due_date=today, a_cuenta="2500")
+    await ticket(db, customer_id=marta.id, due_date=today, a_cuenta="700")
+    await ticket(db, customer_id=marta.id, due_date=today + timedelta(days=1), a_cuenta="900")  # mañana: no
+
+    assert await due_push.send_due_today(db) == 1
+    (users, title, body, path) = sent[0]
+    assert users == sorted([owner.id, partner.id])  # el empleado no
+    assert title == "Hoy vencen 2 cuentas corrientes"
+    assert body == "Te tienen que pagar $3.200: Juan $2.500, Marta $700."
+    assert path == "/cuentas"
+
+    # Marta pagó lo de hoy: queda sólo Juan. Pagado todo, no sale nada.
+    await customers.record_payment(db, marta, user_id=owner.id, amount=Decimal(700), method="efectivo", pay_date=NEXT)
+    sent.clear()
+    await due_push.send_due_today(db)
+    assert sent[0][1:3] == ("Hoy vence una cuenta corriente", "Juan te tiene que pagar $2.500.")
+    await customers.record_payment(db, juan, user_id=owner.id, amount=Decimal(2500), method="efectivo", pay_date=NEXT)
+    sent.clear()
+    assert await due_push.send_due_today(db) == 0 and sent == []

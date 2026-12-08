@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.19.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: a las 9 de la mañana te llega un aviso al celular con las cuentas corrientes que vencen ese día y cuánto te tienen que pagar. Si ya te pagaron, no llega. Para recibirlo, activá las notificaciones en Configuración.",
+    ],
+  },
+  {
     version: "1.18.0",
     date: "2026-12-08",
     notes: [
