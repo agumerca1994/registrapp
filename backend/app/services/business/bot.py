@@ -163,6 +163,9 @@ def _state(intent: capture.Intent, text: str) -> dict:
         },
         "counted": {m: str(a) for m, a in intent.counted.items()},
         "account": intent.account,
+        "paid": {m: str(a) for m, a in intent.paid.items()},
+        "account_amount": None if intent.account_amount is None else str(intent.account_amount),
+        "due": intent.due,
         "customer": None if not intent.customer_term else {
             "term": intent.customer_term, "label": capture.display(text, intent.customer_term), "id": None,
         },
@@ -317,7 +320,7 @@ async def _run(db, ctx, inbound, st: dict) -> list[str]:
         handler = {
             "sale": _sale, "close": _close, "purchase": _purchase, "production": _production,
             "count": _count, "query": _query, "pay": _expense, "expense": _expense,
-            "collect": _collect, "debts": _debts,
+            "collect": _collect, "debts": _debts, "set_due": _set_due,
         }[op]
         return await handler(db, ctx, inbound, st, day)
     except HTTPException as exc:
@@ -415,6 +418,38 @@ async def _resolve_customer(db, ctx, inbound, st: dict) -> list[str] | None:
     return await _done(db, ctx, inbound, f"No tengo anotado a «{c['label']}».{hint}")
 
 
+def due_date_from(spec: dict | None, sale_day: date) -> date | None:
+    """De "para el viernes", "a 30 días" o "el 20" a una fecha, desde el día de
+    la venta. Un día del mes que ya pasó es el del mes que viene."""
+    if not spec:
+        return None
+    if "days" in spec:
+        return sale_day + timedelta(days=spec["days"])
+    if "weekday" in spec:
+        ahead = (spec["weekday"] - sale_day.weekday()) % 7 or 7
+        return sale_day + timedelta(days=ahead)
+    if spec.get("eom"):
+        nxt = (sale_day.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return nxt - timedelta(days=1)
+    if "months" in spec:
+        month = sale_day.month % 12 + 1
+        year = sale_day.year + (sale_day.month == 12)
+        day = min(sale_day.day, 28 if month == 2 else 30 if month in (4, 6, 9, 11) else 31)
+        return date(year, month, day)
+    day, month = spec.get("day"), spec.get("month")
+    try:
+        if month:
+            due = date(sale_day.year, month, day)
+            return due if due >= sale_day else date(sale_day.year + 1, month, day)
+        due = date(sale_day.year, sale_day.month, day)
+        if due < sale_day:
+            month = sale_day.month % 12 + 1
+            due = date(sale_day.year + (sale_day.month == 12), month, day)
+        return due
+    except ValueError:
+        return None
+
+
 def _balance_text(customer) -> str:
     if customer.balance > 0:
         late = f", {_money(customer.overdue)} ya vencido" if customer.overdue > 0 else ""
@@ -442,16 +477,31 @@ async def _sale(db, ctx, inbound, st: dict, day: date) -> list[str]:
         if it["pid"] else SaleLineIn(description=it["label"] or it["term"], qty=Decimal(it["qty"]))
         for it in items
     ]
+    due = None
     if customer is not None:
-        amount = _amount(st)
-        if amount is None and lines and all(ln.unit_price is not None for ln in lines):
-            amount = sum((ln.qty * ln.unit_price for ln in lines), Decimal(0)).quantize(Decimal("0.01"))
-            st["listed"] = True
-        if amount is None:
-            what = f" lo que se llevó ({_items_text(items)})" if items else ""
-            return await _ask(db, ctx, inbound, st, "biz_amount",
-                              f"¿Cuánto es{what}? Escribí el total, por ejemplo *6500*.")
-        payments = [SalePaymentIn(method=ACCOUNT_METHOD, amount=amount)]
+        # Lo que pagó en el momento, y el resto a cuenta: "6000, pagó 2000 y el
+        # resto a cuenta", "2000 efectivo y 4000 a cuenta", "dejó 2 lucas".
+        paid = {m: Decimal(a) for m, a in (st.get("paid") or {}).items()}
+        paid_total = sum(paid.values(), Decimal(0))
+        on_account = Decimal(st["account_amount"]) if st.get("account_amount") else None
+        if on_account is None:
+            amount = _amount(st)
+            if amount is None and lines and all(ln.unit_price is not None for ln in lines):
+                amount = sum((ln.qty * ln.unit_price for ln in lines), Decimal(0)).quantize(Decimal("0.01"))
+                st["listed"] = True
+            if amount is None:
+                what = f" lo que se llevó ({_items_text(items)})" if items else ""
+                question = (f"¿Cuánto es en total{what}? Pagó {_money(paid_total)} y el resto queda a cuenta."
+                            if paid_total else f"¿Cuánto es{what}? Escribí el total, por ejemplo *6500*.")
+                return await _ask(db, ctx, inbound, st, "biz_amount", question)
+            on_account = amount - paid_total
+        if on_account < 0:
+            return await _done(db, ctx, inbound,
+                               f"Lo que pagó ({_money(paid_total)}) es más que el total: revisá los montos.")
+        payments = [SalePaymentIn(method=m, amount=a) for m, a in paid.items() if a > 0]
+        if on_account > 0:
+            payments.append(SalePaymentIn(method=ACCOUNT_METHOD, amount=on_account))
+            due = due_date_from(st.get("due"), day)
     elif st["payments"]:
         payments = [SalePaymentIn(method=m, amount=Decimal(a)) for m, a in st["payments"].items()]
     else:
@@ -469,19 +519,28 @@ async def _sale(db, ctx, inbound, st: dict, day: date) -> list[str]:
     sale, _ = await sales.create_ticket(
         db, tenant_id=ctx.tenant_id, user_id=ctx.id, sale_date=day, lines=lines, payments=payments,
         source="whatsapp", customer_id=customer.id if customer else None,
-        price_list_id=customer.price_list_id if customer else None,
+        price_list_id=customer.price_list_id if customer else None, due_date=due,
     )
+    account_part = next((p.amount for p in payments if p.method == ACCOUNT_METHOD), None)
     if customer is not None:
-        how = f"{_money(payments[0].amount)} a cuenta de {customer.name}"
+        parts = [f"{_money(p.amount)} en {method_label(p.method)}" for p in payments if p.method != ACCOUNT_METHOD]
+        if account_part:
+            parts.append(f"{_money(account_part)} a cuenta de {customer.name}")
+        how = " + ".join(parts) if account_part else " + ".join(parts) + f" ({customer.name})"
         if st["customer"].get("created"):
             how += " (cliente nuevo)"
+        if due:
+            how += f", vence el {due.strftime('%d/%m')}"
     else:
         how = " + ".join(f"{_money(p.amount)} en {method_label(p.method)}" for p in payments)
     head = f"✅ Venta {_when(day)}: " + (f"{_items_text(items)} · " if items else "") + how
     out = [head + (" (a precio de lista)" if st.get("listed") else "")]
-    if customer is not None:
+    if customer is not None and account_part:
         await customers_service.attach_balances(db, ctx.tenant_id, [customer])
-        out.append(f"No suma a la caja de hoy: suma el día que te pague. {_balance_text(customer)}")
+        what = "Lo que quedó a cuenta no suma" if len(payments) > 1 else "No suma"
+        out.append(f"{what} a la caja de hoy: suma el día que te pague. {_balance_text(customer)}")
+        if st.get("due") and due is None:
+            out.append("No entendí la fecha de vencimiento: ponela desde la app.")
     out += await _stock_warnings(db, ctx.tenant_id, [p for p in products.values() if p.track_stock])
     if await sales.get_close(db, ctx.tenant_id, day) is not None:
         out.append(
@@ -511,6 +570,28 @@ async def _collect(db, ctx, inbound, st: dict, day: date) -> list[str]:
     if await wa._show_hints(db, ctx.id):
         reply += f"\n{MSG_UNDO_HINT}"
     return await _done(db, ctx, inbound, reply, ref_type="cpay", ref_id=payment.id)
+
+
+async def _set_due(db, ctx, inbound, st: dict, day: date) -> list[str]:
+    """"Vence el viernes" después de una venta a cuenta: le pone la fecha."""
+    ref = await wa._last_ref(db, ctx.id, ("sale",), inbound.quoted_wa_id)
+    sale = await db.get(Sale, ref.ref_id) if ref is not None else None
+    if (sale is None or sale.tenant_id != ctx.tenant_id or sale.customer_id is None
+            or not any(p.method == ACCOUNT_METHOD for p in sale.payments)):
+        return await _done(db, ctx, inbound,
+                           "Para poner cuándo vence, primero cargá la venta a cuenta: *vendí 3 empanadas a cuenta de Juan*.")
+    if not _day_ok(ctx, sale.sale_date):
+        return await _done(db, ctx, inbound, MSG_STAFF_WINDOW)
+    due = due_date_from(st.get("due"), sale.sale_date)
+    if due is None:
+        return await _done(db, ctx, inbound, "No entendí la fecha. Probá: *vence el viernes* o *vence el 20/12*.")
+    lines = [SaleLineIn(product_id=ln.product_id, description=ln.description, qty=ln.qty, unit_price=ln.unit_price)
+             for ln in sale.lines]
+    payments = [SalePaymentIn(method=p.method, amount=p.amount) for p in sale.payments]
+    await sales.update_ticket(db, sale, user_id=ctx.id, sale_date=sale.sale_date, lines=lines,
+                              payments=payments, notes=sale.notes, due_date=due)
+    customer = await customers_service.assert_owns_customer(db, ctx.tenant_id, sale.customer_id)
+    return await _done(db, ctx, inbound, f"✏️ Listo: lo que se llevó {customer.name} vence el {due.strftime('%d/%m')}.")
 
 
 async def _debts(db, ctx, inbound, st: dict, day: date) -> list[str]:

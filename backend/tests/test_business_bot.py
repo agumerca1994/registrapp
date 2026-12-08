@@ -339,3 +339,68 @@ async def test_an_employee_sells_on_account_and_collects(db):
     assert "$2.500 a cuenta de Juan" in reply
     reply = await _say(db, "juan me pagó 2500", user=EMPLOYEE)
     assert "Quedó al día." in reply
+
+
+def test_due_dates_from_what_people_write():
+    from datetime import date
+    from app.services.business.bot import due_date_from
+    from app.services.business.capture import extract_due
+    tue = date(2026, 12, 8)   # martes
+    cases = {
+        "para el viernes": date(2026, 12, 11),
+        "vence el martes": date(2026, 12, 15),      # el que viene, no hoy
+        "a 30 dias": date(2027, 1, 7),
+        "paga el 20": date(2026, 12, 20),
+        "paga el 3": date(2027, 1, 3),              # el 3 ya pasó: el del mes que viene
+        "para el 15/1": date(2027, 1, 15),
+        "vence el 5 de marzo": date(2027, 3, 5),
+        "hasta fin de mes": date(2026, 12, 31),
+        "la semana que viene": date(2026, 12, 15),
+        "para manana": date(2026, 12, 9),
+    }
+    for text, expected in cases.items():
+        spec, rest = extract_due(text)
+        assert due_date_from(spec, tue) == expected, text
+        assert rest == "" or rest in ("la", "el"), (text, rest)
+    assert due_date_from({"day": 31, "month": 2}, tue) is None
+
+
+async def test_a_partial_payment_leaves_the_rest_on_account_with_its_due_date(db):
+    from datetime import timedelta
+    from app.services.business import customers
+    await _rotiseria(db)
+    juan = await customers.create_customer(db, 1, name="Juan")
+    await db.commit()
+    reply = await _say(db, "vendí 4 empanadas 6000, pagó 2000 y el resto a cuenta de juan a 15 días")
+    due = (business_today() + timedelta(days=15)).strftime("%d/%m")
+    assert reply.startswith(f"✅ Venta de hoy: 4 Empanada de carne · $2.000 en efectivo + $4.000 a cuenta de Juan, vence el {due}")
+    assert "Lo que quedó a cuenta no suma a la caja de hoy" in reply and "Ahora debe $4.000." in reply
+    sale = await db.scalar(select(Sale))
+    assert sorted((p.method, p.amount) for p in sale.payments) == [("a_cuenta", D(4000)), ("efectivo", D(2000))]
+    assert (await sales.day_summary(db, 1, business_today())).total == D(2000)
+    await customers.attach_balances(db, 1, [juan])
+    assert juan.balance == D(4000)
+
+
+async def test_explicit_parts_list_price_and_a_due_date_afterwards(db):
+    await _rotiseria(db)
+    from app.services.business import customers
+    await customers.create_customer(db, 1, name="Marta")
+    await db.commit()
+    # "2000 mp y 1000 a cuenta": cada parte con lo suyo.
+    reply = await _say(db, "vendí 2 empanadas, 2000 mp y 1000 a cuenta de marta")
+    assert "$2.000 en Mercado Pago + $1.000 a cuenta de Marta" in reply
+
+    # Sin total: el precio de lista menos lo que dejó.
+    reply = await _say(db, "fiado a marta 2 empanadas, dejó 1000")
+    assert "$1.000 en efectivo + $2.000 a cuenta de Marta" in reply
+
+    # El vencimiento después, contestando a la venta.
+    reply = await _say(db, "vence el 20/12")
+    assert reply.startswith("✏️ Listo: lo que se llevó Marta vence el 20/12")
+    last = (await db.scalars(select(Sale).order_by(Sale.id.desc()))).first()
+    assert last.due_date is not None and (last.due_date.day, last.due_date.month) == (20, 12)
+
+    # Pagó más que el total: no se carga.
+    reply = await _say(db, "fiado a marta 1 empanada 1500, pagó 2000")
+    assert reply.startswith("Lo que pagó ($2.000) es más que el total")
