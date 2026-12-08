@@ -11,11 +11,22 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.15.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: la pantalla de lo que te deben se llama ahora Cuentas corrientes.",
+      "Negocio: los empleados también ven Cuentas corrientes y pueden cobrar. Editar o archivar un cliente sigue siendo del dueño.",
+      "Negocio: el bot de WhatsApp entiende las cuentas corrientes: \"vendí 3 empanadas a cuenta de Juan\", \"fiado a Marta 2 cocas\", \"Juan me pagó 5 lucas\", \"cuánto me debe Juan\" y \"quién me debe\". *deshacer* también borra un cobro.",
+      "Negocio: tu asistente de IA conectado puede ver lo que te debe cada uno, cargar ventas a cuenta y cobros, y anotar clientes.",
+      "Negocio: después de una venta a cuenta, la lista ya muestra lo que debe el cliente y cuándo vence. Antes decía \"Al día\" hasta que abrías su ficha.",
+    ],
+  },
+  {
     version: "1.14.0",
     date: "2026-12-08",
     notes: [
       "Negocio: ventas a cuenta. Al cobrar, \"A cuenta\" deja la venta anotada a nombre de un cliente, con la fecha en que te la paga si querés. El cliente se crea ahí mismo, sólo con el nombre.",
-      "Negocio: nueva pantalla Clientes, en Más. Ves cuánto te debe cada uno y qué está vencido, cobrás lo que te pagan y le mandás el saldo por WhatsApp.",
+      "Negocio: nueva pantalla Cuentas corrientes, en Más. Ves cuánto te debe cada uno y qué está vencido, cobrás lo que te pagan y le mandás el saldo por WhatsApp.",
       "Negocio: lo que queda a cuenta no suma a la caja del día: suma el día que te lo pagan. En Ventas ves cuánto quedó a cuenta y cuánto cobraste de cuentas, y en Inicio, si alguien tiene una deuda vencida.",
       "Negocio: un cliente puede tener su lista de precios, y al elegirlo en una venta los precios cambian a esa lista.",
     ],

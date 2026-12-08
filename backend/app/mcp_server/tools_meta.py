@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from app.mcp_server.context import current_caller, tool_session
 from app.mcp_server.instance import READ_ONLY, mcp
 from app.mcp_server.serialize import f, f0, guard
-from app.models.business import Payee, Product
+from app.models.business import Customer, Payee, Product
 from app.models.credit_card import CreditCard
 from app.models.expense import ExpenseCategory
 from app.models.income import IncomeSource
@@ -45,6 +45,11 @@ BUSINESS_RULES = [
     "no le pasás categoría, usa la suya. Se crean desde la app.",
     "Los productos no se borran: se archivan (save_product con is_active=false), "
     "porque las ventas viejas los nombran.",
+    "Clientes y cuenta corriente (fiado): una venta a cuenta es record_sale con "
+    "`customer` y method=\"a_cuenta\" (puede ser sólo una parte, en payments). Lo "
+    "que queda a cuenta NO suma al día de la venta: suma el día que el cliente paga "
+    "(record_customer_payment). Lo que debe cada uno no se carga: se calcula "
+    "(get_customers). Un cliente nuevo se crea con save_customer, con el nombre solo.",
 ]
 
 
@@ -95,6 +100,12 @@ async def get_taxonomy() -> dict[str, Any]:
             .where(Product.tenant_id == tid, Product.is_active.is_(True))
             .order_by(Product.name_key)
         )).scalars().all() if kind == TENANT_KIND_BUSINESS else []
+        # Sólo los nombres: lo que debe cada uno lo trae get_customers.
+        customers = (await db.execute(
+            select(Customer.id, Customer.name)
+            .where(Customer.tenant_id == tid, Customer.is_active.is_(True))
+            .order_by(Customer.name_key).limit(300)
+        )).all() if kind == TENANT_KIND_BUSINESS else []
 
     business = kind == TENANT_KIND_BUSINESS
     if business:
@@ -116,6 +127,7 @@ async def get_taxonomy() -> dict[str, Any]:
              "sale_price": f(p.sale_price), "track_stock": p.track_stock}
             for p in products
         ],
+        "customers": [{"id": cid, "name": name} for cid, name in customers],
         "rules": BUSINESS_RULES,
     } if business else {}
 

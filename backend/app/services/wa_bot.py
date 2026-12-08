@@ -225,7 +225,9 @@ MSG_INTEREST = "Anotado, gracias. Me sirve para saber qué hacer primero."
 # al gasto. En un hogar el bot no cambia.
 _MONEY_WORD = r"(?!lucas?\b|k\b|palos?\b|mil\b|pesos\b|usd\b|u\$[sd]\b|d[oó]lar(?:es)?\b|verdes\b)"
 _BUSINESS_TEXT_RE = re.compile(
-    r"^(vend[ií]|vendimos|ventas?|cierre|cerr[eé]|cerramos|hice|hicimos|produj[eé]|produjimos|quedan?|stock)\b"
+    r"^(vend[ií]|vendimos|ventas?|cierre|cerr[eé]|cerramos|hice|hicimos|produj[eé]|produjimos|quedan?|stock|cobr[eé]|fi[eé])\b"
+    # Cuenta corriente: "fiado", "a cuenta", "juan me pagó" (en un negocio, nunca un gasto)
+    r"|\bfiad[oa]s?\b|\ba\s+cuenta\b|\bme\s+(?:pag[oó]|transfiri[oó]|dio)\b"
     # "compré 12 coca …": una cantidad, no un monto ("compré 12 lucas de verdura" sigue siendo gasto)
     rf"|^compr[eé]\s+\d+\s+{_MONEY_WORD}[a-záéíóúñ]"
     # "12 coca 18000" / "3 empanadas 4 lucas": cantidad chica + producto + precio
@@ -237,7 +239,8 @@ _BUSINESS_TEXT_RE = re.compile(
 MSG_EMPLOYEE_ONLY = (
     "Como empleado podés cargar por acá las ventas, el cierre del día y el stock: "
     "*vendí 3 empanadas 4500 efectivo* · *cierre 200 lucas efectivo, 150 mp* · "
-    "*hice 30 empanadas* · *quedan 5 coca*.\n"
+    "*hice 30 empanadas* · *quedan 5 coca*, y las cuentas corrientes: *vendí 3 empanadas a cuenta de Juan* · "
+    "*Juan me pagó 5 lucas*.\n"
     "Los gastos, las compras y los resúmenes los carga el dueño o un socio."
 )
 
@@ -253,6 +256,7 @@ MSG_BUSINESS_HELP = (
     "• El cierre del día: *cierre 200 lucas efectivo, 150 mp*\n"
     "• Producción y conteos: *hice 30 empanadas* · *quedan 5 coca*\n"
     "• Cuánto hay: *stock coca*\n"
+    "• A cuenta: *vendí 3 empanadas a cuenta de Juan* · *Juan me pagó 5 lucas* · *quién me debe*\n"
     "• Una compra o un pago: *compré 12 coca a 18 lucas* · *pagué 80 lucas a juan*\n"
     "• Un gasto: *45 lucas alquiler*\n"
     "• *deshacer* borra lo último que cargué"

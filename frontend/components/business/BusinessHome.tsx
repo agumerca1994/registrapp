@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import { ArrowRight, CalendarDays, ChefHat, Contact, UserRound } from "lucide-react";
+import { ArrowRight, CalendarDays, ChefHat, Contact, NotebookPen } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
@@ -86,7 +86,7 @@ function Shortcuts() {
   const items = [
     { href: "/productos?produccion=1", label: "Producción", icon: ChefHat },
     { href: "/proveedores", label: "Proveedores", icon: Contact },
-    { href: "/clientes", label: "Clientes", icon: UserRound },
+    { href: "/cuentas", label: "Cuentas", icon: NotebookPen },
     { href: "/calendario", label: "Calendario", icon: CalendarDays },
   ];
   return (
@@ -118,7 +118,7 @@ function ToResolve({ day, alerts, data }: { day: DaySummary | null; alerts: Busi
     }] : []),
     // Sólo lo vencido: lo que deben sin vencer no es algo que resolver hoy.
     ...(overdue > 0 ? [{
-      key: "clientes", href: "/clientes",
+      key: "cuentas", href: "/cuentas",
       title: `Te deben ${formatARSRound(Number(data?.receivables ?? 0))}`,
       sub: `${formatARSRound(overdue)} vencido, de ${late === 1 ? "un cliente" : `${late} clientes`}`,
       wrap: false, danger: true,

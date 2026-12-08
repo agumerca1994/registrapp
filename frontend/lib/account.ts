@@ -19,13 +19,13 @@ export function isBusiness(user: MaybeUser): boolean {
   return tenantKind(user) === "business";
 }
 
-/** Un empleado de un negocio: carga ventas y stock, y no ve números del negocio. */
+/** Un empleado de un negocio: carga ventas, stock y cobros de cuentas corrientes, y no ve números del negocio. */
 export function isEmployee(user: MaybeUser): boolean {
   return isBusiness(user) && user?.role === "employee";
 }
 
 /** Lo único que ve un empleado. El backend le niega todo lo demás (core/access.py). */
-export const EMPLOYEE_ROUTES = ["/ventas", "/productos", "/settings"];
+export const EMPLOYEE_ROUTES = ["/ventas", "/productos", "/cuentas", "/settings"];
 
 /** Adónde va al abrir la app: Inicio, salvo un empleado, que no tiene Inicio. */
 export function homeFor(user: MaybeUser): string {
@@ -35,7 +35,7 @@ export function homeFor(user: MaybeUser): string {
 /** Pantallas que sólo existen en un hogar: un negocio no las ve ni en la navegación. */
 export const HOUSEHOLD_ONLY_ROUTES = ["/income", "/divisas", "/shared", "/mortgage", "/creditos", "/ahorro", "/objetivos", "/inversiones", "/macro"];
 /** Y al revés. */
-export const BUSINESS_ONLY_ROUTES = ["/ventas", "/productos", "/precios", "/proveedores", "/clientes"];
+export const BUSINESS_ONLY_ROUTES = ["/ventas", "/productos", "/precios", "/proveedores", "/cuentas"];
 
 function under(pathname: string, routes: string[]): boolean {
   return routes.some((r) => pathname === r || pathname.startsWith(r + "/"));

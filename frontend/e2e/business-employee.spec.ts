@@ -15,17 +15,17 @@ async function tokenOf(page: Page): Promise<string> {
   });
 }
 
-test("empleado: entra a Ventas y sólo ve Ventas, Productos y Configuración", async ({ page }) => {
+test("empleado: entra a Ventas y sólo ve Ventas, Productos, Cuentas corrientes y Configuración", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/ventas$/);
   const sidebar = page.locator("aside nav");
-  for (const name of ["Ventas", "Productos", "Configuración"]) {
+  for (const name of ["Ventas", "Productos", "Cuentas corrientes", "Configuración"]) {
     await expect(sidebar.getByRole("link", { name })).toBeVisible();
   }
-  for (const name of ["Inicio", "Egresos", "Clientes", "Proveedores y empleados", "Tarjetas"]) {
+  for (const name of ["Inicio", "Egresos", "Proveedores y empleados", "Tarjetas"]) {
     await expect(sidebar.getByRole("link", { name })).toHaveCount(0);
   }
-  for (const route of ["/expenses", "/proveedores", "/clientes", "/tarjetas", "/dashboard"]) {
+  for (const route of ["/expenses", "/proveedores", "/tarjetas", "/dashboard"]) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/ventas$/);
   }
@@ -49,6 +49,9 @@ test("empleado: el backend le niega los números y le deja vender", async ({ pag
   expect(await status("/auth/members")).toBe(403);
   expect(await status("/products")).toBe(200);
   expect(await status("/stock")).toBe(200);
+  // Cuentas corrientes: ve la lista y cobra, pero editar o archivar es del dueño.
+  expect(await status("/customers")).toBe(200);
+  expect((await request.patch(`${API_URL}/customers/0`, { headers, data: { name: "x" } })).status()).toBe(403);
   const me = await (await request.get(`${API_URL}/auth/me`, { headers })).json();
   expect(me.role).toBe("employee");
   expect(me.tenant_code).toBeNull();

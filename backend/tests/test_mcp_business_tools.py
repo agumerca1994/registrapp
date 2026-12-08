@@ -16,9 +16,9 @@ pytest.importorskip("mcp")
 from mcp.server.fastmcp.exceptions import ToolError  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 
-from app.mcp_server import tools_business as biz, tools_expenses_write as exp_tools, tools_meta  # noqa: E402
+from app.mcp_server import tools_business as biz, tools_customers as cust_tools, tools_expenses_write as exp_tools, tools_meta  # noqa: E402
 from app.mcp_server.context import McpCaller  # noqa: E402
-from app.models.business import Sale, StockMovement  # noqa: E402
+from app.models.business import Customer, CustomerPayment, Sale, StockMovement  # noqa: E402
 from app.models.expense import ExpenseCategory, ExpenseEntry  # noqa: E402
 from app.models.income import IncomeEntry  # noqa: E402
 from app.models.tenant import Tenant  # noqa: E402
@@ -44,7 +44,8 @@ def wired(db, monkeypatch):
     for module in (biz, exp_tools, tools_meta):
         monkeypatch.setattr(module, "tool_session", _session)
         monkeypatch.setattr(module, "current_caller", _caller)
-    for module in (biz, exp_tools):
+    monkeypatch.setattr(cust_tools, "tool_session", _session)
+    for module in (biz, exp_tools, cust_tools):
         monkeypatch.setattr(module, "audit", _audit)
         monkeypatch.setattr(module, "limit_writes", lambda caller: None)
     return db
@@ -249,3 +250,47 @@ async def test_save_expense_with_payee_and_stock_lines(wired):
     assert (paid["entry"]["category"], paid["entry"]["payee"], paid["entry"]["description"]) == (
         "Sueldos", "Juan Pérez", "Juan Pérez",
     )
+
+
+async def test_customers_sale_on_account_payment_and_taxonomy(wired):
+    """Fiado por el conector: el cliente se crea con el nombre solo, la venta a
+    cuenta no suma al día y el pago sí, el día que se cobra."""
+    db = wired
+    await _business(db)
+    preview = await cust_tools.save_customer(name="Juan Pérez")
+    assert preview["customer"]["id"] is None and await _count(db, Customer) == 0
+    await cust_tools.save_customer(name="Juan Pérez", dry_run=False)
+
+    # Con customer y sin method, queda a cuenta.
+    with pytest.raises(ToolError, match="cliente"):
+        await biz.record_sale(sale_date=DAY, amount=3000, method="a cuenta")
+    sale = await biz.record_sale(sale_date=DAY, amount=3000, customer="juan", due_date="2026-10-20", dry_run=False)
+    assert sale["sale"]["payments"] == [{"method": "a_cuenta", "amount": 3000.0}]
+    assert sale["sale"]["due_date"] == "2026-10-20"
+    assert any("Quedan 3000" in w and "debe 3000" in w for w in sale["warnings"])
+    assert sale["day"]["total"] == 0.0
+
+    listed = await cust_tools.get_customers(only_owing=True)
+    assert listed["total_owed"] == 3000.0
+    assert [c["name"] for c in listed["customers"]] == ["Juan Pérez"]
+
+    pay = await cust_tools.record_customer_payment(amount=1000, customer="Juan", pay_date=DAY)
+    assert pay["balance_after"] == 2000.0 and await _count(db, CustomerPayment) == 0
+    await cust_tools.record_customer_payment(amount=1000, customer="Juan", pay_date=DAY, method="mercado pago", dry_run=False)
+    day = await biz.get_sales(date_from=DAY, date_to=DAY)
+    assert day["total"] == 1000.0
+
+    detail = await cust_tools.get_customers(customer="juan", movements=5)
+    assert [m["kind"] for m in detail["movements"]] == ["pago", "venta"]
+    payment_id = detail["movements"][0]["id"]
+    gone = await cust_tools.delete_customer_payment(payment_id=payment_id, dry_run=False)
+    assert gone["balance_after"] == 3000.0
+
+    # Con saldo no se archiva.
+    juan_id = await db.scalar(select(Customer.id))
+    with pytest.raises(ToolError, match="saldo"):
+        await cust_tools.save_customer(customer_id=juan_id, is_active=False)
+
+    tax = await tools_meta.get_taxonomy()
+    assert tax["customers"] == [{"id": juan_id, "name": "Juan Pérez"}]
+    assert any("a_cuenta" in r for r in tax["rules"])

@@ -13,7 +13,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 import { cn, formatUSD } from "@/lib/utils";
-import { ArrowDownUp, ArrowLeftRight, BarChart3, CalendarDays, Contact, CreditCard, Landmark, LayoutDashboard, MoreHorizontal, Package, Plus, Settings, ShoppingBag, Tag, Target, TrendingDown, TrendingUp, UserRound, Users2 } from "lucide-react";
+import { ArrowDownUp, ArrowLeftRight, BarChart3, CalendarDays, Contact, CreditCard, Landmark, LayoutDashboard, MoreHorizontal, Package, Plus, Settings, ShoppingBag, Tag, Target, TrendingDown, TrendingUp, NotebookPen, Users2 } from "lucide-react";
 import { isBusiness, isEmployee } from "@/lib/account";
 import { features } from "@/lib/features";
 import { AddSheet } from "@/components/layout/AddSheet";
@@ -60,7 +60,7 @@ const BUSINESS_NAV: NavItem[] = [
   { href: "/ventas", label: "Ventas", icon: ShoppingBag },
   { href: "/expenses", label: "Egresos", icon: TrendingDown },
   { href: "/productos", label: "Productos", icon: Package },
-  { href: "/clientes", label: "Clientes", icon: UserRound },
+  { href: "/cuentas", label: "Cuentas corrientes", short: "Cuentas", icon: NotebookPen },
   { href: "/precios", label: "Precios", icon: Tag },
   { href: "/proveedores", label: "Proveedores y empleados", short: "Proveedores", icon: Contact },
   // Apagadas por flag: a un comercio no le sirven (lib/features.ts).
@@ -70,13 +70,14 @@ const BUSINESS_NAV: NavItem[] = [
 ];
 const BUSINESS_TAB_HREFS = ["/dashboard", "/ventas", "/productos"];
 
-// Un empleado ve sólo lo que carga: ventas y productos (lib/account.ts).
+// Un empleado ve sólo lo que carga: ventas, productos y los cobros de cuentas corrientes (lib/account.ts).
 const EMPLOYEE_NAV: NavItem[] = [
   { href: "/ventas", label: "Ventas", icon: ShoppingBag },
   { href: "/productos", label: "Productos", icon: Package },
+  { href: "/cuentas", label: "Cuentas corrientes", short: "Cuentas", icon: NotebookPen },
   { href: "/settings", label: "Configuración", icon: Settings },
 ];
-const EMPLOYEE_TAB_HREFS = ["/ventas", "/productos", "/settings"];
+const EMPLOYEE_TAB_HREFS = ["/ventas", "/productos", "/cuentas", "/settings"];
 
 // Un hook y no constantes de módulo: qué se muestra depende del usuario.
 // Las tres superficies (sidebar, tab bar, hoja "Más") lo llaman, así no
@@ -197,7 +198,7 @@ const MORE_HINTS: Record<string, string> = {
   "/macro": "Dólar e inflación",
   "/settings": "Cuenta y avisos",
   "/proveedores": "A quién le pagás",
-  "/clientes": "Cuentas corrientes",
+  "/cuentas": "Fiados y a cuenta",
   "/precios": "Listas y márgenes",
   "/tarjetas": "Resúmenes y cuotas",
   "/expenses": "Lo que pagaste",
