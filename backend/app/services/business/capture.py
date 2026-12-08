@@ -58,6 +58,54 @@ ACCOUNT = "acuenta"
 _PAID_ME = {"pago", "pagaron", "abono", "abonaron", "dio", "dieron", "transfirio", "transfirieron", "deposito", "devolvio"}
 COLLECT_VERBS = {"cobre", "cobramos", "cobraste"}
 # Lo que rodea al nombre de un cliente y no es parte de él.
+# En una venta a cuenta: "pagó 2000 y el resto a cuenta", "dejó 2000".
+_PAID_PART = {"pago", "pagaron", "dejo", "dejaron", "entrego", "adelanto", "puso", "abono", "dio"}
+_REST = {"resto", "saldo", "diferencia", "demas"}
+ACCOUNT_METHOD = "a_cuenta"
+_ACCOUNT_RE = re.compile(r"\b(?:a\s+cuenta|cuenta\s+corriente|cta\.?\s*cte\.?|fiad[oa]s?|fie|fiamos)\b")
+_WEEKDAYS = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6}
+_MONTHS = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7, "agosto": 8,
+           "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12}
+_DUE_LEAD = r"(?:para|vence|vencimiento|hasta|paga|pagara|me\s+paga|nos\s+paga|lo\s+paga|te\s+paga)"
+# Cuándo paga lo que se lleva a cuenta. Se sacan del texto antes de partirlo:
+# "a 30 días" se leería como "a 30" (plata).
+_DUE_RES = [
+    (re.compile(r"\b(?:para\s+|en\s+|a\s+|dentro\s+de\s+)(\d{1,3})\s+dias?\b"), "days"),
+    (re.compile(rf"\b{_DUE_LEAD}\s+(?:el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo)(?:\s+que\s+viene)?\b"), "weekday"),
+    (re.compile(rf"\b{_DUE_LEAD}\s+(?:el\s+)?(\d{{1,2}})(?:/(\d{{1,2}})|\s+de\s+({'|'.join(_MONTHS)}))?(?!\s*(?:lucas?|k|mil|pesos)\b)(?![\d.,])"), "date"),
+    (re.compile(r"\b(?:para\s+|hasta\s+|a\s+)?fin\s+de\s+mes\b"), "eom"),
+    (re.compile(r"\b(?:para\s+|hasta\s+)?(?:la\s+)?semana\s+que\s+viene\b"), "week"),
+    (re.compile(r"\b(?:para\s+|hasta\s+)?(?:el\s+)?mes\s+que\s+viene\b"), "month"),
+    (re.compile(r"\b(?:para|hasta|paga|me\s+paga)\s+manana\b"), "tomorrow"),
+]
+
+
+def extract_due(folded: str) -> tuple[dict | None, str]:
+    """El vencimiento de una venta a cuenta, como dato ({"days": 15},
+    {"weekday": 4}, {"day": 20, "month": 12}, {"eom": True}), y el texto sin esa parte.
+    Lo pasa a una fecha el bot, que sabe qué día es."""
+    for rx, kind in _DUE_RES:
+        m = rx.search(folded)
+        if not m:
+            continue
+        rest = (folded[:m.start()] + " " + folded[m.end():]).strip()
+        if kind == "days":
+            return {"days": int(m.group(1))}, rest
+        if kind == "weekday":
+            return {"weekday": _WEEKDAYS[m.group(1)]}, rest
+        if kind == "date":
+            month = int(m.group(2)) if m.group(2) else _MONTHS.get(m.group(3) or "")
+            return {"day": int(m.group(1)), "month": month}, rest
+        if kind == "eom":
+            return {"eom": True}, rest
+        if kind == "week":
+            return {"days": 7}, rest
+        if kind == "month":
+            return {"months": 1}, rest
+        return {"days": 1}, rest
+    return None, folded
+
+
 _CUSTOMER_NOISE = {"cuenta", ACCOUNT, "de", "del", "la", "el", "a", "le", "me", "su", "lo", "que", "debia", "debe"}
 USD_WORDS = {"usd", "u$s", "u$d", "dolares", "dolar", "verdes"}
 CONNECTORS = {",", "y", "e", "mas"}
@@ -130,6 +178,11 @@ class Intent:
     # Cuenta corriente: una venta "a cuenta", un cobro ("collect") o lo que deben ("debts").
     account: bool = False
     customer_term: str | None = None
+    # Venta a cuenta en partes: lo que pagó en el momento (medio → monto), lo
+    # que quedó a cuenta si se dijo, y cuándo vence (ver `extract_due`).
+    paid: dict[str, Decimal] = field(default_factory=dict)
+    account_amount: Decimal | None = None
+    due: dict | None = None
     counted: dict[str, Decimal] = field(default_factory=dict)  # close
     each: bool = False                  # "a 1500 c/u"
 
@@ -144,6 +197,8 @@ class _Parsed:
     each: bool = False
     account: bool = False
     account_term: str | None = None     # "a cuenta de juan"
+    paid_idx: set = field(default_factory=set)   # montos que son "pagó N"
+    rest_on_account: bool = False
     words: list[str] = field(default_factory=list)  # lo suelto; "|" separa grupos
 
     @property
@@ -266,14 +321,18 @@ def _scan(tokens: list[str], *, allow_payee: bool) -> _Parsed:
     i, n = 0, len(tokens)
     last_was_amount = False
     pending_method: str | None = None
+    paid_next = False
 
     def money_at(j: int) -> int:
-        nonlocal pending_method, last_was_amount
+        nonlocal pending_method, last_was_amount, paid_next
         value = _number(tokens[j])
         j += 1
         if j < n and tokens[j] in MULTIPLIERS:
             value *= MULTIPLIERS[tokens[j]]
             j += 1
+        if paid_next:
+            out.paid_idx.add(len(out.amounts))
+            paid_next = False
         out.amounts.append([value, pending_method])
         last_was_amount = pending_method is None
         pending_method = None
@@ -300,8 +359,17 @@ def _scan(tokens: list[str], *, allow_payee: bool) -> _Parsed:
         elif kind == "each":
             out.each = True
             i += 1
+        elif tok in _PAID_PART and nxt is not None and _kind(nxt) == "num":
+            paid_next = True          # "pagó 2000": esa parte se pagó en el momento
+            last_was_amount = False
+            i += 1
+        elif tok in _REST:
+            out.rest_on_account = True
+            i += 1
         elif kind == "account":
             # "a cuenta de juan": el nombre va hasta la plata, un medio o un conector.
+            if last_was_amount and out.amounts and out.amounts[-1][1] is None:
+                out.amounts[-1][1] = ACCOUNT_METHOD   # "4000 a cuenta": esa parte
             out.account = True
             out.words.append("|")
             i += 1
@@ -489,6 +557,15 @@ def parse_business_text(text: str) -> Intent | None:
         if m:
             return Intent(op="query", term=" ".join(_strip(_tokens(m.group("term")))))
 
+    # "vence el viernes", "paga el 20": el vencimiento de la venta a cuenta recién cargada.
+    due, rest = extract_due(raw)
+    if due is not None and rest.strip(" ,.") in ("", "vence", "y vence", "que vence", "paga", "lo paga", "me lo paga", "me paga"):
+        return Intent(op="set_due", due=due)
+    due = None
+    if _ACCOUNT_RE.search(raw):
+        due, raw_rest = extract_due(fold_text(text or ""))
+        if due is not None:
+            text = raw_rest
     tokens = _tokens(text)
     # Lo que está en dólares no es una venta ni una compra del negocio: sigue
     # al gasto en USD de siempre.
@@ -544,8 +621,25 @@ def parse_business_text(text: str) -> Intent | None:
         if not items and parsed.amount is None:
             return None
         if parsed.account:
-            return Intent(op="sale", items=items, account=True,
-                          customer_term=parsed.account_term or parsed.payee_term, **common)
+            # Cada monto es: lo que pagó en el momento ("pagó 2000", "2000
+            # efectivo"), lo que quedó a cuenta ("4000 a cuenta") o el total.
+            paid: dict[str, Decimal] = {}
+            account_amount = None
+            bare = []
+            for idx, (value, method) in enumerate(parsed.amounts):
+                if method == ACCOUNT_METHOD:
+                    account_amount = (account_amount or Decimal(0)) + value
+                elif idx in parsed.paid_idx or method:
+                    key = method or "efectivo"
+                    paid[key] = paid.get(key, Decimal(0)) + value
+                else:
+                    bare.append(value)
+            total = sum(bare, Decimal(0)) if bare else None
+            if total is not None and parsed.each:
+                common["each"] = True
+            common.update(amount=total, payments={}, method=None)
+            return Intent(op="sale", items=items, account=True, paid=paid, account_amount=account_amount,
+                          due=due, customer_term=parsed.account_term or parsed.payee_term, **common)
         return Intent(op="sale", items=items, **common)
     if op == "purchase":
         if parsed.items:

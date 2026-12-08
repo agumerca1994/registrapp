@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.16.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: por WhatsApp podés decir cuándo te paga lo que se lleva a cuenta: \"vendí 3 empanadas a cuenta de Juan para el viernes\", \"a 30 días\", \"paga el 20\". Si te olvidaste, contestá *vence el viernes* después de cargarla.",
+      "Negocio: por WhatsApp también se puede dejar a cuenta sólo una parte: \"vendí 4 empanadas 6000, pagó 2000 y el resto a cuenta de Juan\" o \"2000 mp y 1000 a cuenta de Marta\".",
+    ],
+  },
+  {
     version: "1.15.0",
     date: "2026-12-08",
     notes: [

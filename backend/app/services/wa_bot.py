@@ -256,7 +256,7 @@ MSG_BUSINESS_HELP = (
     "• El cierre del día: *cierre 200 lucas efectivo, 150 mp*\n"
     "• Producción y conteos: *hice 30 empanadas* · *quedan 5 coca*\n"
     "• Cuánto hay: *stock coca*\n"
-    "• A cuenta: *vendí 3 empanadas a cuenta de Juan* · *Juan me pagó 5 lucas* · *quién me debe*\n"
+    "• A cuenta: *vendí 3 empanadas a cuenta de Juan para el viernes* · *Juan me pagó 5 lucas* · *quién me debe*\n"
     "• Una compra o un pago: *compré 12 coca a 18 lucas* · *pagué 80 lucas a juan*\n"
     "• Un gasto: *45 lucas alquiler*\n"
     "• *deshacer* borra lo último que cargué"
