@@ -120,6 +120,48 @@ def _allocate(charges: list[_Charge], paid: Decimal, today: date) -> tuple[Decim
     return balance, overdue, next_due
 
 
+def _unpaid(charges: list[_Charge], paid: Decimal) -> list[tuple[_Charge, Decimal]]:
+    """Lo que falta de cada venta a cuenta, con los pagos cancelando primero lo más viejo."""
+    left = paid
+    out = []
+    for c in charges:
+        covered = min(left, c.amount)
+        left -= covered
+        if c.amount - covered > 0:
+            out.append((c, c.amount - covered))
+    return out
+
+
+async def due_in_month(db: AsyncSession, tenant_id: int, year: int, month: int) -> list[dict]:
+    """Los vencimientos del mes que todavía no se cobraron, para el calendario.
+
+    No se guardan como recordatorios: salen de las ventas a cuenta y de los pagos,
+    así un cobro los saca solo y cambiar el vencimiento de una venta los mueve."""
+    first = date(year, month, 1)
+    last = date(year + (month == 12), month % 12 + 1, 1)
+    charges = await _charges(db, tenant_id)
+    if not any(c.due_date and first <= c.due_date < last for c in charges):
+        return []
+    by_customer: dict[int, list[_Charge]] = defaultdict(list)
+    for ch in charges:
+        by_customer[ch.customer_id].append(ch)
+    paid = await _paid(db, tenant_id, list(by_customer))
+    names = dict((await db.execute(select(Customer.id, Customer.name).where(
+        Customer.id.in_(list(by_customer))))).all())
+    today = business_today()
+    # Un cliente con dos ventas que vencen el mismo día es un solo recordatorio.
+    totals: dict[tuple[int, date], Decimal] = defaultdict(Decimal)
+    for cid, chs in by_customer.items():
+        for ch, left in _unpaid(chs, paid.get(cid, Decimal(0))):
+            if ch.due_date and first <= ch.due_date < last:
+                totals[(cid, ch.due_date)] += left
+    return sorted(
+        ({"customer_id": cid, "name": names.get(cid, ""), "due_date": d, "amount": amount, "overdue": d < today}
+         for (cid, d), amount in totals.items()),
+        key=lambda r: (r["due_date"], r["name"]),
+    )
+
+
 async def attach_balances(db: AsyncSession, tenant_id: int, customers: list[Customer]) -> list[Customer]:
     """Pone `balance`, `overdue` y `next_due` en cada cliente (atributos sin mapear)."""
     if not customers:

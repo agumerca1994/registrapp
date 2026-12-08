@@ -458,6 +458,15 @@ class CustomerUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class CustomerDueOut(BaseModel):
+    """Un vencimiento de cuenta corriente todavía sin cobrar, para el calendario."""
+    customer_id: int
+    name: str
+    due_date: date
+    amount: Decimal
+    overdue: bool
+
+
 class CustomerOut(BaseModel):
     model_config = {"from_attributes": True}
 

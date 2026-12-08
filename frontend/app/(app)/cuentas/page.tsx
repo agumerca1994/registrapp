@@ -43,6 +43,15 @@ export default function CuentasPage() {
   // Siempre fresca al entrar: otro celular, el bot o el conector pueden haber
   // cargado una venta a cuenta o un cobro desde la última vez.
   useEffect(() => { void reloadCustomers(); }, []);
+  // Desde el calendario: `?abrir=<id>` abre la ficha de ese cliente.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = Number(url.searchParams.get("abrir"));
+    if (!id) return;
+    setOpenId(id);
+    url.searchParams.delete("abrir");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, []);
 
   const loadArchived = () => {
     api.get<Customer[]>("/customers?include_inactive=true")
