@@ -2,23 +2,36 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, MoreVertical, Pencil, Star } from "lucide-react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { isEmployee } from "@/lib/account";
 import { foldText, formatARS } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
-import { fetchPrices, markupLabel, type PriceList, type ProductPrice } from "@/lib/price-lists";
+import { fetchPrices, type PriceList, type ProductPrice } from "@/lib/price-lists";
 import type { Product } from "@/lib/sales";
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { MotionList } from "@/components/ui/motion-list";
-import { Chip } from "@/components/ui/chip";
+import { BLOCK, GLASS } from "@/components/ui/glass";
 import { CollapsibleSearch, FilterBar, FilterRow } from "@/components/ui/filters";
-import { EmptyState, LoadError, SCREEN_TITLE } from "@/components/business/ui";
+import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, LoadError } from "@/components/business/ui";
 import { ProductThumb } from "@/components/business/ProductPhoto";
 import { PriceListForm } from "@/components/business/PriceListForm";
 import { PriceItemSheet } from "@/components/business/PriceItemSheet";
 import { CatalogCard } from "@/components/business/CatalogCard";
+
+/** "+40%", "Al costo" o "−10%": la regla de la lista, que es su cifra. */
+function ruleFigure(l: PriceList): string {
+  const m = Number(l.markup_pct);
+  if (m === 0) return "Al costo";
+  return `${m > 0 ? "+" : "−"}${Math.abs(m).toLocaleString("es-AR")}%`;
+}
+
+function ruleDetail(l: PriceList): string {
+  const base = Number(l.markup_pct) === 0 ? "El precio es el costo" : "Sobre el costo";
+  return l.rounding ? `${base}, redondeado a $${l.rounding.toLocaleString("es-AR")}` : base;
+}
 
 /** Una lista de precios: cuánto vale cada producto en ella y de dónde sale. */
 export default function PriceListPage() {
@@ -62,6 +75,16 @@ export default function PriceListPage() {
   const money = (v: number | string | null | undefined) =>
     v === null || v === undefined || v === "" ? null : formatARS(v).replace(/,00$/, "");
 
+  const counts = useMemo(() => {
+    let fixed = 0, out = 0;
+    for (const p of products) {
+      const src = prices.get(p.id)?.source;
+      if (src === "afuera") out++;
+      else if (src === "fijo" || src === "producto") fixed++;
+    }
+    return { selling: products.length - out, fixed, out };
+  }, [products, prices]);
+
   const makeDefault = async () => {
     if (!list) return;
     try {
@@ -75,13 +98,38 @@ export default function PriceListPage() {
 
   return (
     <div className="space-y-3 md:space-y-5 md:pb-16">
-      <button onClick={() => router.push("/precios")}
-        className="inline-flex items-center gap-1.5 min-h-[44px] -ml-1 px-1 text-[15px] font-medium text-muted-foreground">
-        <ArrowLeft className="w-4 h-4" /> Precios
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button onClick={() => router.push("/precios")}
+          className="inline-flex items-center gap-1.5 min-h-[44px] -ml-1 px-1 text-[15px] font-medium text-muted-foreground">
+          <ArrowLeft className="w-4 h-4" /> Precios
+        </button>
+        {canEdit && list && (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button aria-label="Más acciones" title="Más acciones"
+                className="w-11 h-11 -mr-2 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors outline-none">
+                <MoreVertical className="w-5 h-5" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content align="end" sideOffset={4} className={GLASS_MENU}>
+                <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={() => setEditing(true)}>
+                  <Pencil className="w-4 h-4 mr-2.5 text-muted-foreground" /> Editar la lista
+                </DropdownMenu.Item>
+                {!list.is_default && list.is_active && (
+                  <DropdownMenu.Item className={GLASS_MENU_ITEM} onSelect={makeDefault}>
+                    <Star className="w-4 h-4 mr-2.5 text-muted-foreground" /> Hacerla predeterminada
+                  </DropdownMenu.Item>
+                )}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        )}
+      </div>
 
       {loading ? (
         <div className="space-y-px" aria-busy="true">
+          <div className="h-[200px] rounded-[34px] bg-ink/[0.05] animate-pulse mb-3" />
           {[0, 1, 2].map(i => <div key={i} className="h-[64px] rounded-2xl bg-ink/[0.04] animate-pulse mb-1" />)}
           <span className="sr-only">Cargando la lista</span>
         </div>
@@ -89,28 +137,33 @@ export default function PriceListPage() {
         <LoadError message="No se pudo cargar la lista." onRetry={retry} />
       ) : (
         <>
-          <div className="px-1 space-y-2">
-            <div className="flex items-center gap-2">
-              <h1 className={`${SCREEN_TITLE} truncate`}>{list.name}</h1>
-              {list.is_default && <Chip tone="violet" className="ml-auto shrink-0">Predeterminada</Chip>}
-              {!list.is_active && <Chip locked className="ml-auto shrink-0">Archivada</Chip>}
+          {/* La regla de la lista es su cifra; abajo, cuántos productos se salen de ella. */}
+          <section className={`${BLOCK} text-white`} data-testid="price-list-block">
+            <div className="px-2 flex items-start justify-between gap-3">
+              <h1 className="min-w-0 text-[22px] font-medium leading-tight tracking-[-0.02em] break-words">{list.name}</h1>
+              {(list.is_default || !list.is_active) && (
+                <span className="shrink-0 mt-0.5 px-2.5 py-1 rounded-full bg-white/[0.16] border border-white/25 text-xs font-semibold">
+                  {list.is_active ? "Predeterminada" : "Archivada"}
+                </span>
+              )}
             </div>
-            <p className="text-[15px] text-[#4A4658]">{markupLabel(list)}</p>
-            {canEdit && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button onClick={() => setEditing(true)}
-                  className="min-h-[44px] px-4 rounded-full bg-card border border-border text-[15px] font-semibold text-foreground active:scale-[0.97] transition-transform duration-100">
-                  Editar la lista
-                </button>
-                {!list.is_default && list.is_active && (
-                  <button onClick={makeDefault}
-                    className="min-h-[44px] px-4 rounded-full text-[15px] font-semibold text-[#3B2FB3] active:scale-[0.97] transition-transform duration-100">
-                    Hacerla predeterminada
-                  </button>
-                )}
+            <p className="px-2 mt-3 text-[44px] font-medium leading-none tracking-[-0.04em] tabular-nums">{ruleFigure(list)}</p>
+            <p className="px-2 mt-1.5 text-[15px] text-white/80">{ruleDetail(list)}</p>
+            {products.length > 0 && (
+              <div className={`${GLASS} mt-4 grid grid-cols-3 divide-x divide-white/15 py-2.5`}>
+                {([
+                  ["en la lista", counts.selling],
+                  ["con precio fijo", counts.fixed],
+                  ["afuera", counts.out],
+                ] as const).map(([label, n]) => (
+                  <div key={label} className="px-2 text-center">
+                    <p className="text-xl font-medium tabular-nums">{n}</p>
+                    <p className="text-[12px] leading-tight text-white/75">{label}</p>
+                  </div>
+                ))}
               </div>
             )}
-          </div>
+          </section>
 
           {canEdit && <CatalogCard list={list} products={products} prices={prices} onChanged={load} />}
 

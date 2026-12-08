@@ -17,6 +17,7 @@ interface Row {
   new: string | null;
   sale_old: string | null;
   sale_new: string | null;
+  sale_fixed?: boolean;
   skip: string | null;
 }
 
@@ -177,7 +178,9 @@ export function PriceUpdateSheet({ onDone, onClose }: {
                           <span className="block font-medium text-[15px] text-foreground">
                             {money(number && checked ? r.sale_new : r.sale_old) ?? "—"}
                           </span>
-                          <span className="block text-[11px] text-muted-foreground">de venta</span>
+                          <span className={`block text-[11px] ${r.sale_fixed ? "text-[#B45309]" : "text-muted-foreground"}`}>
+                            {r.sale_fixed ? "fijo en la lista" : "de venta"}
+                          </span>
                         </span>
                       )}
                     </label>
@@ -186,7 +189,9 @@ export function PriceUpdateSheet({ onDone, onClose }: {
               </div>
             )}
             <p className="mt-1.5 px-1.5 text-xs text-muted-foreground">
-              El precio de venta es el de tu lista predeterminada. Los precios fijos de cada lista no cambian.
+              {(rows ?? []).some(r => r.sale_fixed && !r.skip)
+                ? "Los que dicen «fijo en la lista» tienen un precio fijo en tu lista predeterminada: se actualiza lo que guarda el producto, pero se siguen vendiendo a ese precio. Para cambiarlo, tocalo en la lista."
+                : "El precio de venta es el de tu lista predeterminada. Los precios fijos de cada lista no cambian."}
             </p>
           </div>
           {error && <p role="alert" className="px-1.5 text-sm text-destructive">{error}</p>}

@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.13.1",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: cada lista de precios muestra arriba su regla en grande (\"+40%\" o \"Al costo\") y cuántos productos tienen precio fijo o quedan afuera. Editarla y hacerla predeterminada están en el menú ⋮.",
+      "Negocio: al actualizar precios, los productos con un precio fijo en tu lista predeterminada dicen \"fijo en la lista\": se actualizan, pero se siguen vendiendo a ese precio hasta que lo cambies en la lista.",
+      "Negocio: la tarjeta del catálogo quedó más corta.",
+    ],
+  },
+  {
     version: "1.13.0",
     date: "2026-12-08",
     notes: [

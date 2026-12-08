@@ -94,7 +94,9 @@ async def preview(db: AsyncSession, tenant_id: int, *, scope: str, mode: str, va
         item = items.get(p.id)
         row = {"product_id": p.id, "name": p.name, "field": field, "old": old, "new": None,
                "sale_old": None if item and item.excluded else price_lists.product_price(p, item, default),
-               "sale_new": None, "skip": None}
+               "sale_new": None, "skip": None,
+               # Con precio fijo en la predeterminada, lo de venta no se mueve.
+               "sale_fixed": price_lists.price_source(p, item) == "fijo"}
         if old is None:
             row["skip"] = "sin precio" if field == "precio" else "sin costo"
         else:

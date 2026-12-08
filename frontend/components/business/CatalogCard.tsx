@@ -91,9 +91,6 @@ export function CatalogCard({ list, products, prices, onChanged }: {
 
       {!shared ? (
         <>
-          <p className="mt-1 text-[15px] leading-snug text-[#4A4658]">
-            Un link con tus productos, sus fotos y los precios de esta lista. Tus clientes arman el pedido y te llega por WhatsApp.
-          </p>
           <button type="button" disabled={busy} onClick={() => call(() => api.put(`/price-lists/${list.id}/catalog`, {}))}
             className="mt-2.5 min-h-[44px] px-4 rounded-full bg-ink text-background text-[15px] font-semibold disabled:opacity-50 active:scale-[0.97] transition-transform duration-100">
             Compartir como catálogo
@@ -110,9 +107,6 @@ export function CatalogCard({ list, products, prices, onChanged }: {
               Ver <ExternalLink className="w-4 h-4" />
             </a>
           </div>
-          <p className="mt-2 text-xs leading-snug text-muted-foreground">
-            El mensaje trae los productos con su precio y el link. Pegalo en un chat o en una lista de difusión de tu WhatsApp.
-          </p>
 
           <div className="mt-2.5 pt-2 border-t border-border flex items-center justify-between gap-3 text-sm">
             <span className={list.catalog_phone ? "text-[#4A4658]" : "text-[#B45309]"}>
