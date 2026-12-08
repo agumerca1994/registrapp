@@ -19,7 +19,12 @@ Tres reglas que este módulo hace cumplir, y que nadie más tiene que repetir:
    cierre con la plata ya contada en la caja: sumaría dos veces. "Sin ticket"
    y "diferencia de caja" se calculan para mostrarse, no se guardan.
 
-3. **Las escrituras de un negocio van en fila** (`lock_tenant`): dos celulares
+3. **Lo que queda a cuenta suma el día que se cobra** (`services/business/customers.py`).
+   Un ticket con un pago `a_cuenta` mueve el stock el día de la venta, pero el
+   día lleva al libro los tickets sin esa parte, más lo que se cobró de cuentas
+   de clientes. Con cierre, lo contado ya trae esos cobros.
+
+4. **Las escrituras de un negocio van en fila** (`lock_tenant`): dos celulares
    cargando a la vez no se pisan el total del día. Es `FOR NO KEY UPDATE`
    sobre la fila del tenant, que no frena los inserts que la referencian.
 """
@@ -33,10 +38,14 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import SALE_KIND_CLOSE, SALE_KIND_TICKET, Sale, SaleLine, SalePayment
+from app.models.business import (
+    ACCOUNT_METHOD, SALE_KIND_CLOSE, SALE_KIND_TICKET, Customer, CustomerPayment, Sale, SaleLine, SalePayment,
+)
 from app.models.income import IncomeEntry, IncomeSource, IncomeType
 from app.models.tenant import Tenant
-from app.schemas.business import DayBrief, DaySummary, MethodLine, SaleLineIn, SaleOut, SalePaymentIn
+from app.schemas.business import (
+    CustomerPaymentOut, DayBrief, DaySummary, MethodLine, SaleLineIn, SaleOut, SalePaymentIn,
+)
 from app.services.business import payment_methods as methods_service
 from app.services.business import price_lists
 from app.services.business import stock as stock_service
@@ -49,7 +58,10 @@ MAX_LINES = 50
 METHOD_LABELS = {
     "efectivo": "efectivo", "debito": "débito", "credito": "crédito",
     "mercadopago": "Mercado Pago", "transferencia": "transferencia", "otro": "otro medio",
+    ACCOUNT_METHOD: "a cuenta",
 }
+# "Sin decir": editar una venta sin mandar el cliente lo deja como estaba.
+_KEEP = object()
 
 
 def method_label(key: str, names: dict[str, str] | None = None) -> str:
@@ -92,17 +104,20 @@ async def ensure_sales_source(db: AsyncSession, tenant_id: int) -> int:
 # ── Validación ─────────────────────────────────────────────────────────────────
 
 async def _payments(
-    db: AsyncSession, tenant_id: int, payments: list[SalePaymentIn], *, what: str,
+    db: AsyncSession, tenant_id: int, payments: list[SalePaymentIn], *, what: str, account: bool = False,
 ) -> tuple[list[SalePayment], Decimal]:
     """Un medio desactivado sigue valiendo: lo que se apaga es que se ofrezca,
-    no las ventas que ya lo usaron (editarlas lo vuelve a mandar)."""
+    no las ventas que ya lo usaron (editarlas lo vuelve a mandar). `a_cuenta`
+    vale sólo en un ticket (`account`): en un cierre no es plata contada."""
     if not payments:
         raise HTTPException(status_code=422, detail=f"Falta {what}")
     names = await methods_service.labels(db, tenant_id)
     seen: set[str] = set()
     rows: list[SalePayment] = []
     for p in payments:
-        if p.method not in names:
+        if p.method == ACCOUNT_METHOD and not account:
+            raise HTTPException(status_code=422, detail="Lo que quedó a cuenta no se cuenta en la caja")
+        if p.method not in names and p.method != ACCOUNT_METHOD:
             raise HTTPException(status_code=422, detail=f"Medio de pago desconocido: {p.method}")
         if p.method in seen:
             raise HTTPException(status_code=422, detail=f"«{method_label(p.method, names)}» aparece dos veces")
@@ -134,6 +149,28 @@ async def _lines(db: AsyncSession, tenant_id: int, lines: list[SaleLineIn]) -> l
     return rows
 
 
+async def _account(
+    db: AsyncSession, tenant_id: int, payments: list[SalePayment], customer_id: int | None,
+    due_date: date | None, sale_date: date, *, current_customer: int | None = None,
+) -> date | None:
+    """Valida el cliente y el vencimiento. Devuelve el vencimiento que queda
+    (sin nada a cuenta, no hay vencimiento)."""
+    on_account = any(p.method == ACCOUNT_METHOD for p in payments)
+    if customer_id is not None:
+        customer = await db.get(Customer, customer_id)
+        if customer is None or customer.tenant_id != tenant_id:
+            raise HTTPException(status_code=404, detail="Cliente no encontrado")
+        if not customer.is_active and customer_id != current_customer:
+            raise HTTPException(status_code=409, detail="Ese cliente está archivado")
+    if not on_account:
+        return None
+    if customer_id is None:
+        raise HTTPException(status_code=422, detail="Para dejarlo a cuenta, elegí el cliente")
+    if due_date is not None and due_date < sale_date:
+        raise HTTPException(status_code=422, detail="El vencimiento no puede ser antes de la venta")
+    return due_date
+
+
 # ── Tickets ────────────────────────────────────────────────────────────────────
 
 async def get_ticket(db: AsyncSession, tenant_id: int, sale_id: int) -> Sale:
@@ -155,6 +192,8 @@ async def create_ticket(
     client_ref: str | None = None,
     source: str = "app",
     price_list_id: int | None = None,
+    customer_id: int | None = None,
+    due_date: date | None = None,
 ) -> tuple[Sale, bool]:
     """Devuelve `(venta, creada)`. Con un `client_ref` ya visto devuelve esa
     misma venta sin crear otra: el reintento de un celular con mala señal."""
@@ -165,14 +204,16 @@ async def create_ticket(
         )
         if existing is not None:
             return existing, False
-    payment_rows, total = await _payments(db, tenant_id, payments, what="cómo se cobró")
+    payment_rows, total = await _payments(db, tenant_id, payments, what="cómo se cobró", account=True)
+    due_date = await _account(db, tenant_id, payment_rows, customer_id, due_date, sale_date)
     line_rows = await _lines(db, tenant_id, lines)
     price_list = await price_lists.resolve_list(db, tenant_id, price_list_id)
     now = _now()
     sale = Sale(
         tenant_id=tenant_id, user_id=user_id, sale_date=sale_date, kind=SALE_KIND_TICKET,
         total=total, source=source, client_ref=client_ref, notes=(notes or "").strip()[:500] or None,
-        price_list_id=price_list.id if price_list else None, created_at=now, updated_at=now, lines=line_rows, payments=payment_rows,
+        price_list_id=price_list.id if price_list else None, customer_id=customer_id, due_date=due_date,
+        created_at=now, updated_at=now, lines=line_rows, payments=payment_rows,
     )
     db.add(sale)
     await db.flush()
@@ -191,11 +232,17 @@ async def update_ticket(
     payments: list[SalePaymentIn],
     notes: str | None = None,
     price_list_id: int | None = None,
+    customer_id=_KEEP,
+    due_date=_KEEP,
 ) -> Sale:
     """Reemplaza la venta entera (líneas y pagos). Si cambia de día, se
-    reconstruyen los dos."""
+    reconstruyen los dos. Sin decir el cliente o el vencimiento, quedan los que tenía."""
     await lock_tenant(db, sale.tenant_id)
-    payment_rows, total = await _payments(db, sale.tenant_id, payments, what="cómo se cobró")
+    payment_rows, total = await _payments(db, sale.tenant_id, payments, what="cómo se cobró", account=True)
+    customer_id = sale.customer_id if customer_id is _KEEP else customer_id
+    due_date = await _account(db, sale.tenant_id, payment_rows, customer_id,
+                              sale.due_date if due_date is _KEEP else due_date, sale_date,
+                              current_customer=sale.customer_id)
     line_rows = await _lines(db, sale.tenant_id, lines)
     old_date = sale.sale_date
     # Vaciar y flush ANTES de agregar: el flush inserta antes de borrar y los
@@ -207,6 +254,7 @@ async def update_ticket(
     sale.payments.extend(payment_rows)
     sale.sale_date = sale_date
     sale.total = total
+    sale.customer_id, sale.due_date = customer_id, due_date
     sale.notes = (notes or "").strip()[:500] or None
     # Sin decir, queda la que tenía: editar una venta vieja no la pasa a la lista de hoy.
     if price_list_id is not None and price_list_id != sale.price_list_id:
@@ -296,13 +344,41 @@ async def delete_close(db: AsyncSession, *, tenant_id: int, user_id: int, day: d
 
 # ── El libro ───────────────────────────────────────────────────────────────────
 
-def _day_note(tickets: int, closed: bool) -> str:
+def _day_note(tickets: int, closed: bool, collections: int = 0) -> str:
     parts = []
     if tickets:
         parts.append(f"{tickets} venta{'s' if tickets != 1 else ''}")
+    if collections:
+        parts.append(f"{collections} cobro{'s' if collections != 1 else ''} de cuentas")
     if closed:
         parts.append("cierre")
     return " · ".join(parts) or "Ventas del día"
+
+
+async def _on_account_by_day(db: AsyncSession, tenant_id: int, start: date, end: date) -> dict[date, Decimal]:
+    """Lo que quedó a cuenta en cada día de `[start, end)`."""
+    rows = (await db.execute(
+        select(Sale.sale_date, func.sum(SalePayment.amount))
+        .join(SalePayment, SalePayment.sale_id == Sale.id)
+        .where(Sale.tenant_id == tenant_id, Sale.kind == SALE_KIND_TICKET, SalePayment.method == ACCOUNT_METHOD,
+               Sale.sale_date >= start, Sale.sale_date < end)
+        .group_by(Sale.sale_date)
+    )).all()
+    return {d: Decimal(t) for d, t in rows}
+
+
+async def collections_by_day(db: AsyncSession, tenant_id: int, start: date, end: date) -> dict[date, dict[str, Decimal]]:
+    """Lo cobrado de cuentas de clientes, por día y medio, en `[start, end)`."""
+    rows = (await db.execute(
+        select(CustomerPayment.pay_date, CustomerPayment.method, func.sum(CustomerPayment.amount))
+        .where(CustomerPayment.tenant_id == tenant_id,
+               CustomerPayment.pay_date >= start, CustomerPayment.pay_date < end)
+        .group_by(CustomerPayment.pay_date, CustomerPayment.method)
+    )).all()
+    out: dict[date, dict[str, Decimal]] = defaultdict(dict)
+    for d, method, total in rows:
+        out[d][method] = Decimal(total)
+    return out
 
 
 async def day_total(db: AsyncSession, tenant_id: int, day: date) -> tuple[Decimal, int, bool]:
@@ -315,14 +391,20 @@ async def day_total(db: AsyncSession, tenant_id: int, day: date) -> tuple[Decima
             Sale.tenant_id == tenant_id, Sale.sale_date == day, Sale.kind == SALE_KIND_TICKET,
         )
     )).one()
-    total = Decimal(close_total) if close_total is not None else Decimal(tickets_total)
-    return total, count, close_total is not None
+    if close_total is not None:
+        return Decimal(close_total), count, True
+    nxt = date.fromordinal(day.toordinal() + 1)
+    on_account = (await _on_account_by_day(db, tenant_id, day, nxt)).get(day, Decimal(0))
+    collected = sum((await collections_by_day(db, tenant_id, day, nxt)).get(day, {}).values(), Decimal(0))
+    return Decimal(tickets_total) - on_account + collected, count, False
 
 
 async def rebuild_day(db: AsyncSession, tenant_id: int, day: date, user_id: int) -> Decimal:
     """El ingreso de un día en la fuente Ventas, recalculado desde cero."""
     source_id = await ensure_sales_source(db, tenant_id)
     total, tickets, closed = await day_total(db, tenant_id, day)
+    collections = await db.scalar(select(func.count(CustomerPayment.id)).where(
+        CustomerPayment.tenant_id == tenant_id, CustomerPayment.pay_date == day)) or 0
     entries = (await db.scalars(
         select(IncomeEntry)
         .where(IncomeEntry.tenant_id == tenant_id, IncomeEntry.source_id == source_id,
@@ -334,7 +416,7 @@ async def rebuild_day(db: AsyncSession, tenant_id: int, day: date, user_id: int)
         if extra is not keep:
             await db.delete(extra)
     if total > 0:
-        note = _day_note(tickets, closed)
+        note = _day_note(tickets, closed, collections)
         if keep is None:
             db.add(IncomeEntry(
                 tenant_id=tenant_id, user_id=user_id, source_id=source_id, amount=total,
@@ -360,10 +442,22 @@ async def day_summary(db: AsyncSession, tenant_id: int, day: date) -> DaySummary
     tickets = [s for s in sales if s.kind == SALE_KIND_TICKET]
     close = next((s for s in sales if s.kind == SALE_KIND_CLOSE), None)
 
+    # Lo que tendría que haber por medio: los tickets sin lo que quedó a
+    # cuenta, más lo que se cobró de cuentas (eso entra a la caja hoy).
     ticketed: dict[str, Decimal] = defaultdict(Decimal)
+    on_account = Decimal(0)
     for t in tickets:
         for p in t.payments:
-            ticketed[p.method] += p.amount
+            if p.method == ACCOUNT_METHOD:
+                on_account += p.amount
+            else:
+                ticketed[p.method] += p.amount
+    collections = (await db.scalars(
+        select(CustomerPayment).where(CustomerPayment.tenant_id == tenant_id, CustomerPayment.pay_date == day)
+        .order_by(CustomerPayment.created_at, CustomerPayment.id)
+    )).all()
+    for c in collections:
+        ticketed[c.method] += c.amount
     counted = {p.method: p.amount for p in close.payments} if close else {}
 
     by_method: list[MethodLine] = []
@@ -414,6 +508,9 @@ async def day_summary(db: AsyncSession, tenant_id: int, day: date) -> DaySummary
         counted_total=close.total if close else None,
         total=close.total if close else ticketed_total,
         warnings=warnings,
+        on_account=on_account,
+        collected=sum((c.amount for c in collections), Decimal(0)),
+        collections=[CustomerPaymentOut.model_validate(c) for c in collections],
     )
 
 
@@ -431,6 +528,11 @@ async def days_between(db: AsyncSession, tenant_id: int, start: date, end: date)
         else:
             days[day]["tickets"] = count
             days[day]["tickets_total"] = Decimal(total)
+    # Lo que quedó a cuenta no suma el día de la venta; un cobro suma el día que entra.
+    for day, amount in (await _on_account_by_day(db, tenant_id, start, end)).items():
+        days[day]["tickets_total"] -= amount
+    for day, methods in (await collections_by_day(db, tenant_id, start, end)).items():
+        days[day]["tickets_total"] += sum(methods.values(), Decimal(0))
     return [
         DayBrief(
             sale_date=day, tickets=d["tickets"], closed=d["close"] is not None,

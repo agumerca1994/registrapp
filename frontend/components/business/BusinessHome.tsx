@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import { ArrowRight, CalendarDays, ChefHat, Contact, CreditCard } from "lucide-react";
+import { ArrowRight, CalendarDays, ChefHat, Contact, UserRound } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
@@ -52,6 +52,10 @@ interface BusinessSummary {
   sales_by_method: { method: PaymentMethod; total: number }[];
   top_products: { product_id: number | null; name: string; color: string | null; qty: number; revenue: number }[];
   stock_alerts: { product_id: number; name: string; on_hand: number | string; alert: "negativo" | "bajo" }[];
+  /** Lo que deben los clientes hoy, cuánto de eso venció y cuántos tienen algo vencido. */
+  receivables?: number | string;
+  receivables_overdue?: number | string;
+  overdue_customers?: number;
 }
 
 // El color dice qué es cada uno, no quién: proveedores y empleados se leen de
@@ -82,7 +86,7 @@ function Shortcuts() {
   const items = [
     { href: "/productos?produccion=1", label: "Producción", icon: ChefHat },
     { href: "/proveedores", label: "Proveedores", icon: Contact },
-    { href: "/tarjetas", label: "Tarjetas", icon: CreditCard },
+    { href: "/clientes", label: "Clientes", icon: UserRound },
     { href: "/calendario", label: "Calendario", icon: CalendarDays },
   ];
   return (
@@ -102,13 +106,22 @@ function Shortcuts() {
 const MAX_RESOLVE = 3;
 
 /** Lo que espera algo de hoy: lo que avisa el día y el stock. Tres a la vista, el resto en su pantalla. */
-function ToResolve({ day, alerts }: { day: DaySummary | null; alerts: BusinessSummary["stock_alerts"] }) {
+function ToResolve({ day, alerts, data }: { day: DaySummary | null; alerts: BusinessSummary["stock_alerts"]; data: BusinessSummary | null }) {
+  const overdue = Number(data?.receivables_overdue ?? 0);
+  const late = data?.overdue_customers ?? 0;
   const rows = [
     // Una fila, por muchos avisos que haya: el detalle está en Ventas.
     ...(day?.warnings.length ? [{
       key: "cierre", href: "/ventas", title: "Revisá el cierre de hoy",
       sub: day.warnings.length === 1 ? day.warnings[0] : `${day.warnings.length} avisos sobre lo contado y lo vendido`,
       wrap: true, danger: false,
+    }] : []),
+    // Sólo lo vencido: lo que deben sin vencer no es algo que resolver hoy.
+    ...(overdue > 0 ? [{
+      key: "clientes", href: "/clientes",
+      title: `Te deben ${formatARSRound(Number(data?.receivables ?? 0))}`,
+      sub: `${formatARSRound(overdue)} vencido, de ${late === 1 ? "un cliente" : `${late} clientes`}`,
+      wrap: false, danger: true,
     }] : []),
     ...alerts.map(a => ({
       key: `p${a.product_id}`,
@@ -365,7 +378,7 @@ export default function BusinessHome() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
         <div className="space-y-4 min-w-0">
-          <ToResolve day={day} alerts={alerts} />
+          <ToResolve day={day} alerts={alerts} data={data ?? null} />
           {day && <TodaySales day={day} products={products} onChanged={() => { loadDay(); setMonthTry(n => n + 1); }} />}
         </div>
 

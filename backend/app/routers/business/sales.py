@@ -35,7 +35,7 @@ async def create_sale(
     sale, _created = await sales_service.create_ticket(
         db, tenant_id=actor.user.tenant_id, user_id=actor.user.id, sale_date=body.sale_date,
         lines=body.lines, payments=body.payments, notes=body.notes, client_ref=body.client_ref,
-        price_list_id=body.price_list_id,
+        price_list_id=body.price_list_id, customer_id=body.customer_id, due_date=body.due_date,
     )
     await db.commit()
     return sale
@@ -54,6 +54,8 @@ async def update_sale(
     await sales_service.update_ticket(
         db, sale, user_id=actor.user.id, sale_date=body.sale_date,
         lines=body.lines, payments=body.payments, notes=body.notes, price_list_id=body.price_list_id,
+        # Lo que el body no trae queda como estaba (un cliente viejo que no manda el campo).
+        **{k: getattr(body, k) for k in ("customer_id", "due_date") if k in body.model_fields_set},
     )
     await db.commit()
     return sale

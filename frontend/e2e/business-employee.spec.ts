@@ -22,10 +22,10 @@ test("empleado: entra a Ventas y sólo ve Ventas, Productos y Configuración", a
   for (const name of ["Ventas", "Productos", "Configuración"]) {
     await expect(sidebar.getByRole("link", { name })).toBeVisible();
   }
-  for (const name of ["Inicio", "Egresos", "Proveedores y empleados", "Tarjetas"]) {
+  for (const name of ["Inicio", "Egresos", "Clientes", "Proveedores y empleados", "Tarjetas"]) {
     await expect(sidebar.getByRole("link", { name })).toHaveCount(0);
   }
-  for (const route of ["/expenses", "/proveedores", "/tarjetas", "/dashboard"]) {
+  for (const route of ["/expenses", "/proveedores", "/clientes", "/tarjetas", "/dashboard"]) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/ventas$/);
   }

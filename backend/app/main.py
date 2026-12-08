@@ -17,7 +17,7 @@ from app.routers import (
 )
 from app.routers.internal_logs import router as internal_logs_router
 from app.routers.business import (
-    catalog_public as business_catalog_public, payees as business_payees,
+    catalog_public as business_catalog_public, customers as business_customers, payees as business_payees,
     payment_methods as business_payment_methods, price_lists as business_price_lists,
     price_updates as business_price_updates, products as business_products, sales as business_sales,
     stock as business_stock, summary as business_summary,
@@ -272,6 +272,7 @@ if settings.RECONCILE_ENABLED:
 # Negocio: cada ruta trae su política en la dependencia que le da el usuario
 # (get_owner_user / get_staff_user), así que no llevan guardia acá.
 app.include_router(business_payees.router)
+app.include_router(business_customers.router)
 app.include_router(business_payment_methods.router)
 app.include_router(business_products.router)
 app.include_router(business_price_lists.router)
