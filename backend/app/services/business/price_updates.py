@@ -1,8 +1,10 @@
 """Actualizar precios de un negocio, y su historial. **Sin commit.**
 
 Lo que se actualiza es lo que el producto guarda: el costo (lo de reventa, o un
-elaborado que va por costo) o su precio de venta propio. Las listas no se tocan:
-siguen al costo solas, y un precio fijo de una lista se cambia en la lista.
+elaborado que va por costo) o su precio de venta propio. Las listas siguen al
+costo solas; los precios fijos que el producto tiene en una lista suben con él
+(`include_fixed`, prendido por defecto): si no, el producto se seguía vendiendo
+al precio viejo y no se veía por qué.
 
 Cada actualización masiva es una `PriceUpdate` con sus cambios en
 `product_price_changes`; deshacer la última vuelve cada producto a lo de antes.
@@ -19,8 +21,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.business import (
-    PRICING_PRICE, PRODUCT_KIND_MADE, PRODUCT_KIND_RESALE, STOCK_KIND_PURCHASE, PriceUpdate, Product,
-    ProductPriceChange, StockMovement,
+    PRICING_PRICE, PRODUCT_KIND_MADE, PRODUCT_KIND_RESALE, STOCK_KIND_PURCHASE, PriceList, PriceListItem,
+    PriceUpdate, Product, ProductPriceChange, StockMovement,
 )
 from app.services.business import price_lists
 from app.services.business.products import list_products, record_change
@@ -79,24 +81,42 @@ async def _products(db: AsyncSession, tenant_id: int, scope: str, ids: list[int]
     return products
 
 
+async def _fixed_prices(db: AsyncSession, tenant_id: int) -> dict[int, list[tuple[PriceList, PriceListItem]]]:
+    """Los precios fijos de cada producto en las listas activas, la predeterminada primero."""
+    rows = (await db.execute(
+        select(PriceList, PriceListItem)
+        .join(PriceListItem, PriceListItem.price_list_id == PriceList.id)
+        .where(PriceList.tenant_id == tenant_id, PriceList.is_active.is_(True),
+               PriceListItem.price.is_not(None), PriceListItem.excluded.is_(False))
+        .order_by(PriceList.is_default.desc(), PriceList.name_key)
+    )).all()
+    out: dict[int, list[tuple[PriceList, PriceListItem]]] = {}
+    for pl, item in rows:
+        out.setdefault(item.product_id, []).append((pl, item))
+    return out
+
+
 async def preview(db: AsyncSession, tenant_id: int, *, scope: str, mode: str, value: Decimal,
-                  rounding: int = 0, product_ids: list[int] | None = None) -> list[dict]:
-    """Cada producto con su antes y su después, y cómo queda en la lista
-    predeterminada. Lo que no se puede actualizar viene con `skip`."""
+                  rounding: int = 0, product_ids: list[int] | None = None,
+                  include_fixed: bool = True) -> list[dict]:
+    """Cada producto con su antes y su después, sus precios fijos en las listas
+    y cómo queda en la lista predeterminada. Lo que no se puede actualizar viene con `skip`."""
     value = Decimal(value)
     _check(scope, mode, value, rounding, product_ids)
     products = await _products(db, tenant_id, scope, product_ids if scope == "seleccion" else None)
     default = await price_lists.get_default(db, tenant_id)
     items = await price_lists.items_of(db, default) if default is not None else {}
+    fixed_by_product = await _fixed_prices(db, tenant_id)
     rows = []
     for p in products:
         field, old = target_field(p), _current(p)
         item = items.get(p.id)
+        fixed = [{"list_id": pl.id, "list_name": pl.name, "old": it.price, "new": None}
+                 for pl, it in fixed_by_product.get(p.id, [])]
         row = {"product_id": p.id, "name": p.name, "field": field, "old": old, "new": None,
                "sale_old": None if item and item.excluded else price_lists.product_price(p, item, default),
                "sale_new": None, "skip": None,
-               # Con precio fijo en la predeterminada, lo de venta no se mueve.
-               "sale_fixed": price_lists.price_source(p, item) == "fijo"}
+               "sale_fixed": price_lists.price_source(p, item) == "fijo", "fixed": fixed}
         if old is None:
             row["skip"] = "sin precio" if field == "precio" else "sin costo"
         else:
@@ -105,20 +125,27 @@ async def preview(db: AsyncSession, tenant_id: int, *, scope: str, mode: str, va
                 row["skip"] = "quedaría negativo"
             else:
                 row["new"] = new
+                if include_fixed:
+                    for f in fixed:
+                        # Un precio fijo es de venta: lleva el redondeo.
+                        f["new"] = max(_new_value(Decimal(f["old"]), "precio", mode, value, rounding), Decimal(0))
                 if not (item and item.excluded):
                     cost, price = (p.cost, new) if field == "precio" else (new, p.price)
-                    row["sale_new"] = price_lists.product_price(p, item, default, cost=cost, price=price,
-                                                                use_values=True)
+                    sale = price_lists.product_price(p, item, default, cost=cost, price=price, use_values=True)
+                    if include_fixed and row["sale_fixed"]:
+                        sale = next(f["new"] for f in fixed if default is not None and f["list_id"] == default.id)
+                    row["sale_new"] = sale
         rows.append(row)
     return rows
 
 
 async def apply(db: AsyncSession, tenant_id: int, user_id: int | None, *, scope: str, mode: str,
-                value: Decimal, rounding: int = 0, product_ids: list[int] | None = None) -> PriceUpdate:
+                value: Decimal, rounding: int = 0, product_ids: list[int] | None = None,
+                include_fixed: bool = True) -> PriceUpdate:
     """Aplica la actualización. Con `product_ids`, sólo a esos (los que quedaron
     tildados en la vista previa), aunque el alcance sea "todos"."""
     rows = await preview(db, tenant_id, scope=scope, mode=mode, value=value, rounding=rounding,
-                         product_ids=product_ids)
+                         product_ids=product_ids, include_fixed=include_fixed)
     if product_ids is not None:
         wanted = set(product_ids)
         rows = [r for r in rows if r["product_id"] in wanted]
@@ -137,6 +164,13 @@ async def apply(db: AsyncSession, tenant_id: int, user_id: int | None, *, scope:
         else:
             p.cost = r["new"]
         record_change(db, p, r["field"], r["old"], r["new"], source="masivo", user_id=user_id, update_id=update.id)
+        for f in r["fixed"]:
+            if f["new"] is None:
+                continue
+            it = await db.get(PriceListItem, (f["list_id"], p.id))
+            it.price = f["new"]
+            record_change(db, p, "lista", f["old"], f["new"], source="masivo", user_id=user_id,
+                          update_id=update.id, price_list_id=f["list_id"])
     await db.flush()
     return update
 
@@ -159,6 +193,12 @@ async def undo(db: AsyncSession, tenant_id: int, update_id: int) -> tuple[int, i
                                      .where(ProductPriceChange.update_id == update_id))).all())
     reverted = kept = 0
     for c in changes:
+        if c.field == "lista":
+            it = await db.get(PriceListItem, (c.price_list_id, c.product_id))
+            if it is not None and it.price is not None and c.new_value is not None \
+                    and Decimal(it.price) == Decimal(c.new_value):
+                it.price = c.old_value
+            continue  # cuenta el producto, no cada lista
         p = await db.get(Product, c.product_id)
         current = None if p is None else (p.price if c.field == "precio" else p.cost)
         if p is None or current is None or c.new_value is None or Decimal(current) != Decimal(c.new_value):
@@ -177,11 +217,18 @@ async def undo(db: AsyncSession, tenant_id: int, update_id: int) -> tuple[int, i
 
 
 async def history(db: AsyncSession, tenant_id: int, product: Product, limit: int = 30) -> list[ProductPriceChange]:
-    return list((await db.scalars(
-        select(ProductPriceChange)
+    """Los cambios de costo y precio, y de sus precios fijos (con `list_name`)."""
+    rows = (await db.execute(
+        select(ProductPriceChange, PriceList.name)
+        .outerjoin(PriceList, PriceList.id == ProductPriceChange.price_list_id)
         .where(ProductPriceChange.tenant_id == tenant_id, ProductPriceChange.product_id == product.id)
         .order_by(ProductPriceChange.created_at.desc(), ProductPriceChange.id.desc()).limit(limit)
-    )).all())
+    )).all()
+    out = []
+    for change, list_name in rows:
+        change.list_name = list_name
+        out.append(change)
+    return out
 
 
 async def suggestions(db: AsyncSession, tenant_id: int, product_ids: list[int] | None = None) -> list[dict]:

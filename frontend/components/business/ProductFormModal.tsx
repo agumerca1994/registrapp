@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, ScanBarcode } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
@@ -14,7 +14,7 @@ import { BarcodeScanner } from "@/components/business/BarcodeScanner";
 import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
 import { GLASS_MENU } from "@/components/business/ui";
 import { usePhotoUrl } from "@/lib/product-photo";
-import { listPrice, usePriceLists } from "@/lib/price-lists";
+import { fetchPrices, listPrice, usePriceLists } from "@/lib/price-lists";
 import type { Product } from "@/lib/sales";
 
 type Kind = Product["kind"];
@@ -176,9 +176,7 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
               )}
               <AmountField label={amountLabel} hint="(opcional)" currency="ARS" placeholder="1.000"
                 value={price} onChange={e => setPrice(e.target.value)}
-                footer={byPrice
-                  ? <p className="mt-1 text-sm text-muted-foreground">El mismo en todas tus listas de precios.</p>
-                  : <ListPreview cost={price.trim() ? parseAmount(price) : null} />} />
+                footer={<ListPreview value={price.trim() ? parseAmount(price) : null} byPrice={byPrice} productId={savedId} />} />
             </div>
             <div>
               <FieldLabel hint="(opcional)">Código</FieldLabel>
@@ -218,12 +216,32 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
 
 
 /** "Ver los precios de venta": un flotante con lo que queda el producto en cada
- *  lista con este costo. Escrito en línea no se leía con muchas listas. Los
- *  precios fijos de un producto se ven y se cambian en Precios. */
-function ListPreview({ cost }: { cost: number | null }) {
+ *  lista. Escrito en línea no se leía con muchas listas. Un precio fijo de una
+ *  lista le gana a todo, y se muestra: sin él, acá se veía un precio que no era
+ *  el que se cobra. Los precios fijos se cambian en Precios. */
+function ListPreview({ value, byPrice, productId }: { value: number | null; byPrice: boolean; productId: number | null }) {
   const { lists } = usePriceLists();
-  if (cost === null || !(cost > 0) || lists.length === 0) return undefined;
+  const [fixed, setFixed] = useState<Map<number, number>>(new Map());
+  const listKey = lists.map(l => l.id).join(",");
+  useEffect(() => {
+    if (productId === null || !lists.length) return;
+    let alive = true;
+    Promise.all(lists.map(async l => [l.id, (await fetchPrices(l.id)).get(productId)] as const))
+      .then(rows => {
+        if (!alive) return;
+        const m = new Map<number, number>();
+        for (const [id, pp] of rows) if (pp?.source === "fijo" && pp.price !== null) m.set(id, Number(pp.price));
+        setFixed(m);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [productId, listKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (byPrice && fixed.size === 0) return <p className="mt-1 text-sm text-muted-foreground">El mismo en todas tus listas de precios.</p>;
+  if (!fixed.size && (value === null || !(value > 0))) return undefined;
+  if (lists.length === 0) return undefined;
   const money = (n: number) => formatARS(n).replace(/,00$/, "");
+  const ok = value !== null && value > 0;
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
@@ -234,22 +252,30 @@ function ListPreview({ cost }: { cost: number | null }) {
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="start" sideOffset={6} collisionPadding={12} data-testid="list-preview"
           className={`${GLASS_MENU} !w-72 !z-[70] max-h-[min(50vh,360px)] overflow-y-auto`}>
-          <DropdownMenu.Label className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
-            Con costo {money(cost)}
-          </DropdownMenu.Label>
+          {ok && !byPrice && (
+            <DropdownMenu.Label className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
+              Con costo {money(value)}
+            </DropdownMenu.Label>
+          )}
           {lists.map(l => {
-            const v = listPrice(cost, l.markup_pct, l.rounding);
+            const f = fixed.get(l.id);
+            const v = f ?? (!ok ? null : byPrice ? value : listPrice(value, l.markup_pct, l.rounding));
             return (
               <div key={l.id} className="flex items-center justify-between gap-3 min-h-[40px] px-3 text-[15px]">
                 <span className="min-w-0 truncate text-foreground">
                   {l.name}
                   {l.is_default && <span className="ml-1.5 text-xs text-muted-foreground">predeterminada</span>}
                 </span>
-                <span className="shrink-0 tabular-nums font-semibold text-foreground">{v === null ? "—" : money(v)}</span>
+                <span className="shrink-0 tabular-nums font-semibold text-foreground">
+                  {v === null ? "—" : money(v)}
+                  {f !== undefined && <span className="ml-1.5 text-xs font-normal text-[#B45309]">fijo</span>}
+                </span>
               </div>
             );
           })}
-          <p className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">Sin contar precios fijos: esos están en Precios.</p>
+          {fixed.size > 0 && (
+            <p className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">Un precio fijo de la lista le gana a este. Se cambia en Precios.</p>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

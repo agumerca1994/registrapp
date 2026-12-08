@@ -29,6 +29,7 @@ function api(req: APIRequestContext, token: string) {
     get: async (path: string) => (await req.get(`${API_URL}${path}`, { headers })).json(),
     post: async (path: string, data: unknown) => (await req.post(`${API_URL}${path}`, { headers, data })).json(),
     patch: (path: string, data: unknown) => req.patch(`${API_URL}${path}`, { headers, data }),
+    put: (path: string, data: unknown) => req.put(`${API_URL}${path}`, { headers, data }),
     del: (path: string) => req.delete(`${API_URL}${path}`, { headers }),
   };
 }
@@ -324,6 +325,9 @@ test("actualizar precios: sube el costo y el precio propio, queda en el historia
   const a = api(request, await tokenOf(page));
   const p1 = await a.post("/products", { name: resale, kind: "reventa", cost: 1000 });
   const p2 = await a.post("/products", { name: made, kind: "elaborado", pricing: "precio", price: 3000 });
+  // Un precio fijo en la predeterminada sube con el producto: si no, Productos seguía con el viejo.
+  const def = (await a.get("/price-lists")).find((l: { is_default: boolean }) => l.is_default);
+  await a.put(`/price-lists/${def.id}/items/${p1.id}`, { price: 1500, excluded: false });
   try {
     expect(p2.pricing).toBe("precio");
     await page.reload();
@@ -340,8 +344,9 @@ test("actualizar precios: sube el costo y el precio propio, queda en el historia
     expect(Number(after.find((p: { id: number }) => p.id === p1.id).cost)).toBe(1100);
     expect(Number(after.find((p: { id: number }) => p.id === p2.id).price)).toBe(3300);
 
-    // El historial, en la ficha.
+    // El historial, en la ficha, y el precio fijo actualizado en la fila.
     await page.goto("/productos");
+    await expect(page.getByTestId("product-row").filter({ hasText: resale })).toContainText("1.650");
     await page.getByTestId("product-row").filter({ hasText: resale }).click();
     await page.getByRole("button", { name: "Cómo cambió el precio" }).click();
     await expect(page.getByTestId("price-history")).toContainText("actualización de precios");
@@ -354,7 +359,10 @@ test("actualizar precios: sube el costo y el precio propio, queda en el historia
     const back = await a.get("/products");
     expect(Number(back.find((p: { id: number }) => p.id === p1.id).cost)).toBe(1000);
     expect(Number(back.find((p: { id: number }) => p.id === p2.id).price)).toBe(3000);
+    const fixedBack = (await a.get(`/price-lists/${def.id}/prices`)).find((r: { product_id: number }) => r.product_id === p1.id);
+    expect(Number(fixedBack.price)).toBe(1500);
   } finally {
+    await a.put(`/price-lists/${def.id}/items/${p1.id}`, { price: null, excluded: false });
     await a.patch(`/products/${p1.id}`, { is_active: false });
     await a.patch(`/products/${p2.id}`, { is_active: false });
   }

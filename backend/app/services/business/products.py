@@ -139,13 +139,14 @@ def _pricing_for(kind: str, pricing: str | None, price: Decimal | None) -> str:
 
 
 def record_change(db: AsyncSession, product: Product, field: str, old: Decimal | None, new: Decimal | None,
-                  *, source: str = "manual", user_id: int | None = None, update_id: int | None = None) -> None:
+                  *, source: str = "manual", user_id: int | None = None, update_id: int | None = None,
+                  price_list_id: int | None = None) -> None:
     """Una fila del historial de precios, si el valor cambió de verdad."""
     if (old is None and new is None) or (old is not None and new is not None and Decimal(old) == Decimal(new)):
         return
     db.add(ProductPriceChange(
         tenant_id=product.tenant_id, product_id=product.id, field=field, old_value=old, new_value=new,
-        source=source, user_id=user_id, update_id=update_id,
+        source=source, user_id=user_id, update_id=update_id, price_list_id=price_list_id,
     ))
 
 

@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.13.2",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: al actualizar precios, los precios fijos que un producto tiene en tus listas suben con él. Antes quedaban como estaban, y en Productos seguías viendo el precio viejo. Si alguna vez no querés que se muevan, se apaga en la misma hoja.",
+      "Negocio: en el formulario del producto, \"Ver los precios de venta\" muestra los precios fijos de cada lista, que son los que se cobran.",
+      "Negocio: la tarjeta del catálogo compartido ya no muestra el link: lo copiás con \"Copiar link\".",
+    ],
+  },
+  {
     version: "1.13.1",
     date: "2026-12-08",
     notes: [

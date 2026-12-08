@@ -5,7 +5,7 @@ import api from "@/lib/api";
 import { foldText, formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import { ChoiceChips } from "@/components/ui/choice-chips";
 import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
-import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
+import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions, SheetSwitch } from "@/components/movimientos/FormSheet";
 
 type Scope = "todos" | "reventa" | "elaborado" | "seleccion";
 
@@ -19,6 +19,7 @@ interface Row {
   sale_new: string | null;
   sale_fixed?: boolean;
   skip: string | null;
+  fixed?: { list_id: number; list_name: string; old: string; new: string | null }[];
 }
 
 export interface PriceUpdateDone {
@@ -44,6 +45,8 @@ export function PriceUpdateSheet({ onDone, onClose }: {
   const [mode, setMode] = useState<"pct" | "monto">("pct");
   const [amount, setAmount] = useState("");
   const [rounding, setRounding] = useState("0");
+  // Los precios fijos de las listas suben con el producto, salvo que se apague.
+  const [includeFixed, setIncludeFixed] = useState(true);
   const [rows, setRows] = useState<Row[] | null>(null);
   // Con un alcance, todo va salvo lo que se destilda; con "Elegir", nada va salvo lo que se tilda.
   const [off, setOff] = useState<Set<number>>(new Set());
@@ -61,12 +64,12 @@ export function PriceUpdateSheet({ onDone, onClose }: {
     const t = setTimeout(() => {
       api.post<Row[]>("/price-updates/preview", {
         scope: scope === "seleccion" ? "todos" : scope, mode,
-        value: value || 1, rounding: Number(rounding),
+        value: value || 1, rounding: Number(rounding), include_fixed: includeFixed,
       }).then(({ data }) => { setRows(data); setError(""); })
         .catch(err => setError(getErrorMessage(err, "No se pudo calcular")));
     }, 250);
     return () => clearTimeout(t);
-  }, [scope, mode, value, rounding]);
+  }, [scope, mode, value, rounding, includeFixed]);
 
   const chooseScope = (s: Scope) => {
     setScope(s);
@@ -81,7 +84,8 @@ export function PriceUpdateSheet({ onDone, onClose }: {
   };
 
   const picked = useMemo(() => (rows ?? []).filter(isOn), [rows, off, on, scope]); // eslint-disable-line react-hooks/exhaustive-deps
-  const anyPrice = (rows ?? []).some(r => r.field === "precio" && !r.skip);
+  const anyFixed = (rows ?? []).some(r => !r.skip && (r.fixed?.length ?? 0) > 0);
+  const anyPrice = (rows ?? []).some(r => r.field === "precio" && !r.skip) || (includeFixed && anyFixed);
   const term = foldText(query.trim());
   const shown = (rows ?? []).filter(r => !term || foldText(r.name).includes(term));
 
@@ -94,6 +98,7 @@ export function PriceUpdateSheet({ onDone, onClose }: {
     try {
       const { data } = await api.post<PriceUpdateDone>("/price-updates", {
         scope, mode, value, rounding: Number(rounding), product_ids: picked.map(r => r.product_id),
+        include_fixed: includeFixed,
       });
       await onDone(data);
     } catch (err) {
@@ -134,6 +139,15 @@ export function PriceUpdateSheet({ onDone, onClose }: {
             </div>
           </div>
 
+          {anyFixed && (
+            <SheetSwitch checked={includeFixed} onChange={() => setIncludeFixed(v => !v)}
+              title="También sus precios fijos en las listas">
+              <span className="block text-sm text-muted-foreground leading-snug">
+                {includeFixed ? "Suben igual que el producto." : "Quedan como están: se siguen vendiendo a ese precio."}
+              </span>
+            </SheetSwitch>
+          )}
+
           {anyPrice && (
             <div>
               <FieldLabel>Redondear los precios de venta</FieldLabel>
@@ -172,14 +186,22 @@ export function PriceUpdateSheet({ onDone, onClose }: {
                             : number && checked ? <>{label} <span className="tabular-nums">{money(r.old)} → {money(r.new)}</span></>
                             : <>{label} <span className="tabular-nums">{money(r.old)}</span></>}
                         </span>
+                        {!r.skip && r.fixed?.map(f => (
+                          <span key={f.list_id} className="block text-xs text-muted-foreground truncate">
+                            Fijo en {f.list_name}{" "}
+                            <span className="tabular-nums">
+                              {money(f.old)}{number && checked && includeFixed && f.new !== null ? <> → {money(f.new)}</> : null}
+                            </span>
+                          </span>
+                        ))}
                       </span>
                       {!r.skip && (
                         <span className="shrink-0 text-right tabular-nums">
                           <span className="block font-medium text-[15px] text-foreground">
                             {money(number && checked ? r.sale_new : r.sale_old) ?? "—"}
                           </span>
-                          <span className={`block text-[11px] ${r.sale_fixed ? "text-[#B45309]" : "text-muted-foreground"}`}>
-                            {r.sale_fixed ? "fijo en la lista" : "de venta"}
+                          <span className={`block text-[11px] ${r.sale_fixed && !includeFixed ? "text-[#B45309]" : "text-muted-foreground"}`}>
+                            {r.sale_fixed && !includeFixed ? "no cambia" : "de venta"}
                           </span>
                         </span>
                       )}
@@ -189,9 +211,7 @@ export function PriceUpdateSheet({ onDone, onClose }: {
               </div>
             )}
             <p className="mt-1.5 px-1.5 text-xs text-muted-foreground">
-              {(rows ?? []).some(r => r.sale_fixed && !r.skip)
-                ? "Los que dicen «fijo en la lista» tienen un precio fijo en tu lista predeterminada: se actualiza lo que guarda el producto, pero se siguen vendiendo a ese precio. Para cambiarlo, tocalo en la lista."
-                : "El precio de venta es el de tu lista predeterminada. Los precios fijos de cada lista no cambian."}
+              El precio de venta es el de tu lista predeterminada.
             </p>
           </div>
           {error && <p role="alert" className="px-1.5 text-sm text-destructive">{error}</p>}

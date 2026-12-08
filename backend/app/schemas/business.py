@@ -351,6 +351,15 @@ class PriceUpdateIn(BaseModel):
     mode: Literal["pct", "monto"] = "pct"
     value: Decimal
     rounding: int = 0
+    # Subir también los precios fijos que el producto tiene en las listas.
+    include_fixed: bool = True
+
+
+class PriceUpdateFixedOut(BaseModel):
+    list_id: int
+    list_name: str
+    old: Decimal
+    new: Decimal | None = None
 
 
 class PriceUpdateRowOut(BaseModel):
@@ -364,6 +373,8 @@ class PriceUpdateRowOut(BaseModel):
     sale_new: Decimal | None = None
     # Tiene precio fijo en la predeterminada: actualizarlo no cambia lo de venta.
     sale_fixed: bool = False
+    # Sus precios fijos en las listas activas, antes y después.
+    fixed: list[PriceUpdateFixedOut] = []
     # Por qué no se puede actualizar ("sin costo", "quedaría negativo").
     skip: str | None = None
 
@@ -385,6 +396,7 @@ class PriceChangeOut(BaseModel):
 
     id: int
     field: str
+    list_name: str | None = None
     old_value: Decimal | None = None
     new_value: Decimal | None = None
     source: str
