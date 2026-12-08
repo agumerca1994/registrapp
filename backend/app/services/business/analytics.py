@@ -15,10 +15,14 @@ from pydantic import BaseModel
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import SALE_KIND_CLOSE, SALE_KIND_TICKET, Payee, Product, Sale, SaleLine, SalePayment
+from app.models.business import (
+    ACCOUNT_METHOD, SALE_KIND_CLOSE, SALE_KIND_TICKET, Payee, Product, Sale, SaleLine, SalePayment,
+)
 from app.models.expense import ExpenseEntry
 from app.services import analytics
+from app.services.business import customers as customers_service
 from app.services.business import stock as stock_service
+from app.services.business.sales import collections_by_day
 from app.services.analytics import CategorySummary
 from app.services.currency import cash_out_date, with_statement
 
@@ -68,6 +72,10 @@ class BusinessSummary(BaseModel):
     # Productos con stock negativo o en su mínimo: lo que hay que reponer o
     # cargar (una venta sin la producción cargada deja el stock en negativo).
     stock_alerts: list[dict] = []
+    # Lo que le deben los clientes hoy (no es del mes: es el saldo), cuánto venció y de cuántos.
+    receivables: Decimal = Decimal(0)
+    receivables_overdue: Decimal = Decimal(0)
+    overdue_customers: int = 0
 
 
 async def spend_by_payee(
@@ -108,7 +116,8 @@ async def _effective_payments(
     db: AsyncSession, tenant_id: int, start: date, end: date
 ) -> dict[date, dict[str, Decimal]]:
     """Por día y medio de pago, lo que el día lleva al libro: lo contado si
-    cerró, lo vendido si no — la misma regla que `sales.rebuild_day`."""
+    cerró; si no, lo vendido sin lo que quedó a cuenta más lo cobrado de
+    cuentas — la misma regla que `sales.rebuild_day`."""
     rows = (await db.execute(
         select(Sale.sale_date, Sale.kind, SalePayment.method, func.sum(SalePayment.amount))
         .join(SalePayment, SalePayment.sale_id == Sale.id)
@@ -117,7 +126,13 @@ async def _effective_payments(
     )).all()
     by_day: dict[date, dict[str, dict[str, Decimal]]] = defaultdict(lambda: {SALE_KIND_TICKET: {}, SALE_KIND_CLOSE: {}})
     for day, kind, method, amount in rows:
+        if kind == SALE_KIND_TICKET and method == ACCOUNT_METHOD:
+            continue
         by_day[day][kind][method] = Decimal(amount)
+    for day, methods in (await collections_by_day(db, tenant_id, start, end)).items():
+        tickets = by_day[day][SALE_KIND_TICKET]
+        for method, amount in methods.items():
+            tickets[method] = tickets.get(method, Decimal(0)) + amount
     return {
         day: (kinds[SALE_KIND_CLOSE] if kinds[SALE_KIND_CLOSE] else kinds[SALE_KIND_TICKET])
         for day, kinds in by_day.items()
@@ -173,6 +188,7 @@ async def business_summary(
     base = await analytics.month_summary(db, tenant_id, year, month)
     start, end = analytics.month_bounds(year, month)
     by_day = await sales_by_day(db, tenant_id, start, end)
+    owed, overdue, overdue_count = await customers_service.receivables(db, tenant_id)
     return BusinessSummary(
         period=base.period,
         total_income=base.total_income,
@@ -186,4 +202,5 @@ async def business_summary(
         sales_by_day=by_day,
         top_products=await top_products(db, tenant_id, start, end),
         stock_alerts=[lv for lv in await stock_service.stock_levels(db, tenant_id) if lv["alert"]],
+        receivables=owed, receivables_overdue=overdue, overdue_customers=overdue_count,
     )

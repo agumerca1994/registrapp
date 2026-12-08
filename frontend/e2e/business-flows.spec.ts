@@ -625,3 +625,53 @@ test("medios de pago: uno propio se ofrece al cobrar y uno apagado no", async ({
     await a.patch(`/payment-methods/${credito.id}`, { is_active: true });
   }
 });
+
+test("cuenta corriente: una venta a cuenta se cobra después en Clientes y queda al día", async ({ page, request }) => {
+  const stamp = Date.now();
+  const day = businessToday();
+  const name = `E2E Cliente ${stamp}`;
+  await page.goto("/ventas");
+  const a = api(request, await tokenOf(page));
+  const made: { customer: number; sale: number } = { customer: 0, sale: 0 };
+  try {
+    // 1. Vender a cuenta: el cliente se crea en el mismo paso, sólo con el nombre.
+    await page.goto("/ventas?nueva=1");
+    await page.getByLabel("Total cobrado").fill("2500");
+    await page.getByRole("button", { name: /^Cobrar/ }).click();
+    await page.getByRole("button", { name: "A cuenta", exact: true }).click();
+    await page.getByTestId("customer-picker").getByLabel("Nombre del cliente").fill(name);
+    await page.getByRole("button", { name: `Crear «${name}»` }).click();
+    const account = page.getByTestId("charge-account");
+    await expect(account.getByText(name)).toBeVisible();
+    await account.getByRole("radio", { name: "En 7 días" }).click();
+    await account.getByRole("button", { name: "Dejar a cuenta" }).click();
+    await expect(page.getByTestId("sale-row").filter({ hasText: name })).toBeVisible();
+    await expect(page.getByTestId("sales-account")).toContainText("Quedó a cuenta");
+
+    const customers: { id: number; name: string; balance: string; next_due: string | null }[] = await a.get("/customers");
+    const c = customers.find(x => x.name === name)!;
+    made.customer = c.id;
+    expect(Number(c.balance)).toBe(2500);
+    expect(c.next_due).not.toBeNull();
+    const summary: { tickets: { id: number; customer_id: number | null }[] } = await a.get(`/sales/day/${day}`);
+    made.sale = summary.tickets.find(t => t.customer_id === c.id)?.id ?? 0;
+
+    // 2. Cobrar en Clientes: el monto viene con lo que debe.
+    await page.goto("/clientes");
+    await page.getByTestId("customer-row").filter({ hasText: name }).click();
+    const sheet = page.getByTestId("customer-sheet");
+    await expect(sheet.getByTestId("customer-balance")).toHaveText(/2\.500$/);
+    await sheet.getByRole("button", { name: "Cobrar" }).click();
+    await expect(sheet.getByLabel("¿Cuánto te pagó?")).toHaveValue("2.500");
+    await sheet.getByRole("button", { name: "Guardar el pago" }).click();
+    await expect(sheet.getByTestId("customer-balance")).toHaveText("Al día");
+    await expect(sheet.getByTestId("account-entry")).toHaveCount(2);
+  } finally {
+    if (made.customer) {
+      const acc: { entries: { kind: string; id: number }[] } = await a.get(`/customers/${made.customer}/account`);
+      for (const e of acc.entries) if (e.kind === "pago") await a.del(`/customers/payments/${e.id}`);
+    }
+    if (made.sale) await a.del(`/sales/${made.sale}`);
+    if (made.customer) await a.patch(`/customers/${made.customer}`, { is_active: false });
+  }
+});

@@ -97,6 +97,9 @@ export interface Sale {
   notes: string | null;
   /** La lista de precios con que se vendió. */
   price_list_id?: number | null;
+  /** A quién se le vendió; con un pago "a_cuenta", quién lo debe. */
+  customer_id?: number | null;
+  due_date?: string | null;
   created_at: string;
   updated_at: string;
   lines: SaleLine[];
@@ -119,6 +122,11 @@ export interface DaySummary {
   counted_total: number | string | null;
   total: number | string;
   warnings: string[];
+  /** Lo que quedó a cuenta hoy: no suma hasta que se cobre. */
+  on_account?: number | string;
+  /** Lo cobrado hoy de cuentas de clientes (ya está en el total). */
+  collected?: number | string;
+  collections?: { id: number; customer_id: number; amount: number | string; method: string }[];
 }
 
 export interface SaleLineDraft {
@@ -147,6 +155,10 @@ export interface SaleDraft {
   client_ref: string;
   /** La lista de precios elegida; null = la predeterminada. */
   price_list_id: number | null;
+  /** A quién; obligatorio si algo queda a cuenta. */
+  customer_id: number | null;
+  /** Cuándo vence lo que queda a cuenta (yyyy-MM-dd), opcional. */
+  due_date: string | null;
 }
 
 /** El día de un negocio en la Argentina: hasta las 5 de la mañana sigue siendo
@@ -174,6 +186,7 @@ export function newSaleDraft(sale_date: string): SaleDraft {
   return {
     sale_date, lines: [], total: "", totalTouched: false,
     method: "efectivo", split: null, notes: "", client_ref: newRef(), price_list_id: null,
+    customer_id: null, due_date: null,
   };
 }
 
@@ -195,6 +208,8 @@ export function draftFromSale(sale: Sale): SaleDraft {
     notes: sale.notes ?? "",
     client_ref: newRef(),
     price_list_id: sale.price_list_id ?? null,
+    customer_id: sale.customer_id ?? null,
+    due_date: sale.due_date ?? null,
   };
 }
 
@@ -223,6 +238,9 @@ export function validateSale(d: SaleDraft): string | null {
     if (!(second > 0)) return "Poné cuánto se cobró por el segundo medio.";
     if (toCents(second) >= toCents(total)) return "Lo del segundo medio tiene que ser menos que el total.";
   }
+  if ((d.method === "a_cuenta" || d.split?.method === "a_cuenta") && !d.customer_id) {
+    return "Para dejarlo a cuenta, elegí el cliente.";
+  }
   return null;
 }
 
@@ -244,6 +262,8 @@ export function buildSaleBody(d: SaleDraft) {
     notes: d.notes.trim() || null,
     client_ref: d.client_ref,
     price_list_id: d.price_list_id,
+    customer_id: d.customer_id,
+    due_date: d.method === "a_cuenta" || d.split?.method === "a_cuenta" ? d.due_date : null,
   };
 }
 

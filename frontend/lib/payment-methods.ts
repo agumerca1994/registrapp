@@ -56,6 +56,7 @@ function subscribe(l: () => void) {
 
 /** El nombre de un medio, con lo que haya: lo del negocio o el de siempre. */
 export function methodLabel(key: string, methods: PaymentMethodOption[] | null = cache): string {
+  if (key === "a_cuenta") return "A cuenta";
   return methods?.find(m => m.key === key)?.label ?? PAYMENT_METHOD_LABELS[key] ?? key;
 }
 

@@ -112,7 +112,9 @@ export default function VentasPage() {
   const tickets = summary?.tickets ?? [];
   const close = summary?.close ?? null;
   const total = Number(summary?.total ?? 0);
-  const hasDay = tickets.length > 0 || !!close;
+  const onAccount = Number(summary?.on_account ?? 0);
+  const collected = Number(summary?.collected ?? 0);
+  const hasDay = tickets.length > 0 || !!close || collected > 0;
   const hasTickets = tickets.length > 0;
   const steps = useMemo(() => salesIntroSteps({ hasTickets }), [hasTickets]);
 
@@ -144,7 +146,7 @@ export default function VentasPage() {
               {/* Sin nada cargado no hay cifra: un "$ 0" gigante no le dice nada a nadie. */}
               {hasDay ? (
                 <>
-                  <p className="text-[15.5px] font-medium">{close ? "Contado al cerrar" : "Vendido"}</p>
+                  <p className="text-[15.5px] font-medium">{close ? "Contado al cerrar" : onAccount || collected ? "Entró" : "Vendido"}</p>
                   <BlockFigure amount={total} className="mt-0.5 text-[2.75rem]" />
                 </>
               ) : (
@@ -162,6 +164,13 @@ export default function VentasPage() {
                   </button>
                 )}
               </div>
+              {/* Lo fiado no está en la cifra (suma el día que se cobra); lo cobrado de cuentas, sí. */}
+              {(onAccount > 0 || collected > 0) && (
+                <p className="text-[15px] text-white/85" data-testid="sales-account">
+                  {[onAccount > 0 && `Quedó a cuenta ${formatARS(onAccount).replace(/,00$/, "")}`,
+                    collected > 0 && `Cobraste de cuentas ${formatARS(collected).replace(/,00$/, "")}`].filter(Boolean).join(" · ")}
+                </p>
+              )}
               {showDetail && (
                 <div className="mt-1 pb-1 space-y-1 text-[15px]">
                   {summary.by_method.map(m => (

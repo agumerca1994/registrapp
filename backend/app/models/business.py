@@ -281,6 +281,10 @@ class Sale(Base):
     # Con qué lista se vendió (la predeterminada si no se eligió otra). Lo
     # cobrado está en las líneas: cambiar la lista después no lo mueve.
     price_list_id: Mapped[int | None] = mapped_column(ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True)
+    # A quién se le vendió (opcional). Con un pago `a_cuenta`, lo que debe.
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
+    # Cuándo vence lo que quedó a cuenta (opcional).
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -386,3 +390,55 @@ class StockMovement(Base):
     source: Mapped[str] = mapped_column(String(20), default="app")
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+# El "medio" de lo que queda a cuenta de un cliente. No es una fila de
+# `payment_methods`: no es plata que entró, y nunca se ofrece en el cierre.
+ACCOUNT_METHOD = "a_cuenta"
+
+
+class Customer(Base):
+    """Un cliente del negocio: a quién se le fía o se le lleva una cuenta
+    corriente, y opcionalmente con qué lista se le vende. Lo que debe no se
+    guarda: es lo que quedó `a_cuenta` en sus ventas menos lo que pagó."""
+    __tablename__ = "customers"
+    __table_args__ = (UniqueConstraint("tenant_id", "name_key", name="uq_customers_tenant_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    name_key: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    price_list_id: Mapped[int | None] = mapped_column(
+        ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # No se borra: se archiva, y sus ventas conservan a quién se vendió.
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerPayment(Base):
+    """Lo que un cliente pagó de su cuenta. Entra en la caja (y en el ingreso
+    del día) el día que se cobra, no el de la venta."""
+    __tablename__ = "customer_payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_customer_payments_amount"),
+        Index("ix_customer_payments_tenant_date", "tenant_id", "pay_date"),
+        Index(
+            "uq_customer_payments_client_ref", "tenant_id", "client_ref", unique=True,
+            postgresql_where=text("client_ref IS NOT NULL"), sqlite_where=text("client_ref IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"))
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    pay_date: Mapped[date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    method: Mapped[str] = mapped_column(String(20))
+    notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    client_ref: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

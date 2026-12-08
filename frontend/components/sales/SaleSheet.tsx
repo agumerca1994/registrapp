@@ -9,6 +9,9 @@ import { EntrySheet, SheetActions, SheetRow } from "@/components/movimientos/Ent
 import { saleTime } from "@/components/sales/SaleRow";
 import { usePaymentMethods } from "@/lib/payment-methods";
 import { type Product, type Sale } from "@/lib/sales";
+import { useCustomers } from "@/lib/customers";
+import { format, parseISO } from "date-fns";
+import { es } from "date-fns/locale";
 
 const lineName = (line: Sale["lines"][number], products: Product[]) =>
   line.product_id ? products.find(p => p.id === line.product_id)?.name ?? "Producto" : line.description ?? "";
@@ -24,6 +27,8 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
 }) {
   useAmountsHidden();
   const { labelOf } = usePaymentMethods();
+  const { customers } = useCustomers();
+  const customer = sale.customer_id ? customers.find(c => c.id === sale.customer_id) : undefined;
   const [error, setError] = useState("");
 
   const remove = async () => {
@@ -62,6 +67,10 @@ export function SaleSheet({ sale, products, dayClosed, onEdit, onDeleted, onClos
           {l.unit_price !== null && <span className="tabular-nums">{formatARS(Number(l.unit_price) * Number(l.qty))}</span>}
         </SheetRow>
       ))}
+      {customer && <SheetRow label="Cliente">{customer.name}</SheetRow>}
+      {sale.due_date && (
+        <SheetRow label="Vence">{format(parseISO(sale.due_date), "d 'de' MMMM", { locale: es })}</SheetRow>
+      )}
       {sale.notes && <SheetRow label="Nota">{sale.notes}</SheetRow>}
     </EntrySheet>
   );

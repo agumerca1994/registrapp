@@ -122,6 +122,10 @@ class SaleIn(BaseModel):
     client_ref: str | None = Field(default=None, max_length=36)
     # La lista con que se vendió; sin decir, la predeterminada.
     price_list_id: int | None = None
+    # A quién (opcional). Con un pago "a_cuenta" es obligatorio: queda debiendo.
+    customer_id: int | None = None
+    # Cuándo vence lo que quedó a cuenta (opcional).
+    due_date: date | None = None
 
 
 class CloseIn(BaseModel):
@@ -160,6 +164,8 @@ class SaleOut(BaseModel):
     source: str
     notes: str | None = None
     price_list_id: int | None = None
+    customer_id: int | None = None
+    due_date: date | None = None
     created_at: datetime
     updated_at: datetime
     lines: list[SaleLineOut] = []
@@ -168,6 +174,8 @@ class SaleOut(BaseModel):
 
 class MethodLine(BaseModel):
     method: str
+    # Lo que tendría que haber entrado por este medio: los tickets (sin lo que
+    # quedó a cuenta) más lo que se cobró de cuentas de clientes.
     ticketed: Decimal
     # Sólo con cierre: lo contado, y contado − ventas (negativo = falta plata).
     counted: Decimal | None = None
@@ -184,6 +192,11 @@ class DaySummary(BaseModel):
     # Lo que entra al libro: lo contado si hay cierre, si no la suma de las ventas.
     total: Decimal
     warnings: list[str] = []
+    # Lo que quedó a cuenta en el día (no entra en el total: suma el día que se cobre).
+    on_account: Decimal = Decimal(0)
+    # Lo cobrado de cuentas de clientes en el día (ya está en `ticketed` y en el total).
+    collected: Decimal = Decimal(0)
+    collections: list["CustomerPaymentOut"] = []
 
 
 class DayBrief(BaseModel):
@@ -419,3 +432,80 @@ class PriceHistoryOut(BaseModel):
 
 class CostSuggestionsApplyIn(BaseModel):
     product_ids: list[int]
+
+
+
+# ── Clientes y cuenta corriente ──────────────────────────────────────────────
+
+class CustomerCreate(BaseModel):
+    name: str
+    phone: str | None = None
+    price_list_id: int | None = None
+    notes: str | None = None
+
+
+class CustomerUpdate(BaseModel):
+    """Sólo se aplica lo que viene: un `null` explícito borra teléfono, lista o nota."""
+    name: str | None = None
+    phone: str | None = None
+    price_list_id: int | None = None
+    notes: str | None = None
+    is_active: bool | None = None
+
+
+class CustomerOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    name: str
+    phone: str | None = None
+    price_list_id: int | None = None
+    notes: str | None = None
+    is_active: bool = True
+    # Lo que debe (negativo = tiene a favor) y cuánto de eso ya venció.
+    balance: Decimal = Decimal(0)
+    overdue: Decimal = Decimal(0)
+    # El vencimiento más próximo de lo que todavía debe.
+    next_due: date | None = None
+
+
+class CustomerPaymentIn(BaseModel):
+    amount: Decimal
+    method: PaymentMethodKey
+    pay_date: date | None = None
+    notes: str | None = None
+    client_ref: str | None = Field(default=None, max_length=36)
+
+
+class CustomerPaymentOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    customer_id: int
+    pay_date: date
+    amount: Decimal
+    method: str
+    notes: str | None = None
+    created_at: datetime
+
+
+class AccountEntryOut(BaseModel):
+    """Un renglón de la cuenta: una venta a cuenta o un pago."""
+    kind: Literal["venta", "pago"]
+    id: int
+    entry_date: date
+    amount: Decimal
+    due_date: date | None = None
+    method: str | None = None
+    # Qué se llevó, en una venta ("3 × Empanada").
+    sale_id: int | None = None
+    # Lo que debía después de este renglón.
+    balance: Decimal
+
+
+class CustomerAccountOut(BaseModel):
+    customer: CustomerOut
+    entries: list[AccountEntryOut]
+
+
+DaySummary.model_rebuild()

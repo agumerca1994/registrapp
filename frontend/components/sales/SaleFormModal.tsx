@@ -11,6 +11,8 @@ import { usePaymentMethods } from "@/lib/payment-methods";
 import { fetchPrices, usePriceLists, type ProductPrice } from "@/lib/price-lists";
 import { PillSelect } from "@/components/ui/filters";
 import { ChargeSheet } from "@/components/sales/ChargeSheet";
+import { CustomerPicker } from "@/components/business/CustomerPicker";
+import { useCustomers, type Customer } from "@/lib/customers";
 import ProductTour from "@/components/ProductTour";
 import { saleFormSteps } from "@/components/business/tours";
 import { FIELD } from "@/components/ui/form";
@@ -67,6 +69,9 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const [saving, setSaving] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [charging, setCharging] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const { customers } = useCustomers();
+  const customer = customers.find(c => c.id === draft.customer_id) ?? null;
   const { methods: allMethods, active: activeMethods, loaded: methodsLoaded } = usePaymentMethods();
   const [ranking, setRanking] = useState<number[]>([]);
   // null = la fila de sugerencias; un texto = buscando en todo el catálogo.
@@ -113,6 +118,16 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
         return p && price !== undefined ? { ...l, unit_price: priceText(price) } : l;
       }),
     }));
+  };
+
+  // Elegir el cliente pone su lista, si tiene una (y no es la que ya está).
+  const pickCustomer = (c: Customer) => {
+    setPicking(false);
+    setError(null);
+    setDraft(d => ({ ...d, customer_id: c.id }));
+    if (c.price_list_id && c.price_list_id !== listId && lists.some(l => l.id === c.price_list_id)) {
+      void chooseList(c.price_list_id);
+    }
   };
 
   // Lo último que se dibujó: el escáner suma de corrido y tiene que contar
@@ -203,7 +218,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
     const problem = validateSale({ ...draft, split: null });
     if (problem) { setError(problem); return; }
     setError(null);
-    if (!editing && methodsLoaded && activeMethods.length === 1) {
+    if (!editing && methodsLoaded && activeMethods.length === 1 && !draft.customer_id) {
       void save({ ...draft, method: activeMethods[0].key, split: null });
       return;
     }
@@ -254,6 +269,23 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                 </button>
               )}
             </div>
+
+            {/* El cliente aparece cuando hay alguno (o ya se eligió): lo opcional no carga la pantalla. */}
+            {(customers.length > 0 || customer) && (
+              <div className="flex items-center gap-2 px-1" data-testid="sale-customer">
+                <span className="shrink-0 text-sm text-muted-foreground">Cliente</span>
+                <button type="button" onClick={() => setPicking(true)}
+                  className={`min-w-0 max-w-[260px] min-h-[40px] px-3.5 rounded-full border text-sm font-medium truncate ${customer ? "bg-ink text-background border-ink" : "bg-card text-muted-foreground border-border"}`}>
+                  {customer?.name ?? "Elegir (opcional)"}
+                </button>
+                {customer && (
+                  <button type="button" onClick={() => set({ customer_id: null })} aria-label="Sacar el cliente"
+                    className="w-10 h-10 shrink-0 inline-flex items-center justify-center text-muted-foreground">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Con una sola lista no hay nada que elegir. */}
             {lists.length > 1 && listId !== null && (
@@ -401,10 +433,12 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
       </FormSheet>
       {charging && (
         <ChargeSheet total={total} methods={chargeMethods} saving={saving} error={error}
+          saleDate={draft.sale_date} customer={customer} onPickCustomer={() => setPicking(true)}
           current={editing ? { method: draft.method, split: draft.split } : undefined}
           onCharge={patch => void save({ ...draft, ...patch })}
           onClose={() => { setCharging(false); setError(null); }} />
       )}
+      {picking && <CustomerPicker onPick={pickCustomer} onClose={() => setPicking(false)} />}
       {/* Hermano de la hoja, no adentro: ver BarcodeScanner. */}
       {scanning && (
         <BarcodeScanner stacked title="Escaneá el producto"

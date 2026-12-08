@@ -11,6 +11,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.14.0",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: ventas a cuenta. Al cobrar, \"A cuenta\" deja la venta anotada a nombre de un cliente, con la fecha en que te la paga si querés. El cliente se crea ahí mismo, sólo con el nombre.",
+      "Negocio: nueva pantalla Clientes, en Más. Ves cuánto te debe cada uno y qué está vencido, cobrás lo que te pagan y le mandás el saldo por WhatsApp.",
+      "Negocio: lo que queda a cuenta no suma a la caja del día: suma el día que te lo pagan. En Ventas ves cuánto quedó a cuenta y cuánto cobraste de cuentas, y en Inicio, si alguien tiene una deuda vencida.",
+      "Negocio: un cliente puede tener su lista de precios, y al elegirlo en una venta los precios cambian a esa lista.",
+    ],
+  },
+  {
     version: "1.13.3",
     date: "2026-12-08",
     notes: [
