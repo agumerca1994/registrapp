@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.16.1",
+    date: "2026-12-08",
+    notes: [
+      "Negocio: la venta ya no pide el cliente. Se elige sólo al cobrar con \"A cuenta\", que ahora aparece siempre, aunque tengas un solo medio de pago.",
+      "Negocio: un cliente que está al día se archiva con un toque desde su ficha. Si todavía debe, la ficha te lo dice.",
+    ],
+  },
+  {
     version: "1.16.0",
     date: "2026-12-08",
     notes: [

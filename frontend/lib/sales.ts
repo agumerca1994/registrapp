@@ -250,6 +250,7 @@ export function buildSaleBody(d: SaleDraft) {
   const second = d.split ? toCents(parseAmount(d.split.amount || "0")) : 0;
   const payments = [{ method: d.method, amount: fromCents(total - second) }];
   if (d.split) payments.push({ method: d.split.method, amount: fromCents(second) });
+  const onAccount = d.method === "a_cuenta" || d.split?.method === "a_cuenta";
   return {
     sale_date: d.sale_date,
     lines: d.lines.map(l => ({
@@ -262,8 +263,9 @@ export function buildSaleBody(d: SaleDraft) {
     notes: d.notes.trim() || null,
     client_ref: d.client_ref,
     price_list_id: d.price_list_id,
-    customer_id: d.customer_id,
-    due_date: d.method === "a_cuenta" || d.split?.method === "a_cuenta" ? d.due_date : null,
+    // El cliente sólo viaja con una venta a cuenta: cobrada en el momento, no es de nadie.
+    customer_id: onAccount ? d.customer_id : null,
+    due_date: onAccount ? d.due_date : null,
   };
 }
 
