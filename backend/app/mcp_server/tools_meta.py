@@ -112,7 +112,8 @@ async def get_taxonomy() -> dict[str, Any]:
         ],
         "products": [
             {"id": p.id, "name": p.name, "kind": p.kind, "unit": p.unit,
-             "cost": f(p.cost), "sale_price": f(p.sale_price), "track_stock": p.track_stock}
+             "cost": f(p.cost), "pricing": p.pricing, "price": f(p.price),
+             "sale_price": f(p.sale_price), "track_stock": p.track_stock}
             for p in products
         ],
         "rules": BUSINESS_RULES,

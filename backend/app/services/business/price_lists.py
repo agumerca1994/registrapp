@@ -5,6 +5,9 @@ precio de un producto es su costo más el margen de la lista, redondeado hacia
 arriba al múltiplo que diga la lista. Las excepciones son por producto
 (`PriceListItem`): un precio fijo que le gana a la regla, o quedar afuera.
 
+Un producto con precio de venta propio (`pricing = 'precio'`, un elaborado) no
+sigue la regla: vale ese precio en todas las listas, salvo un precio fijo.
+
 Todo precio que propone la app (la venta, el bot, el conector) sale de
 `prices_for`: un solo cálculo, así ninguno muestra un número distinto.
 """
@@ -16,7 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import PriceList, PriceListItem, Product
+from app.models.business import PRICING_PRICE, PriceList, PriceListItem, Product
 from app.services.business.common import name_and_key
 
 ROUNDINGS = (0, 10, 50, 100, 500, 1000)
@@ -157,21 +160,45 @@ async def items_of(db: AsyncSession, pl: PriceList) -> dict[int, PriceListItem]:
     return {r.product_id: r for r in rows.all()}
 
 
+def price_source(product: Product, item: PriceListItem | None) -> str:
+    """De dónde sale el precio de un producto en una lista: `afuera`, `fijo` (el
+    de la lista), `producto` (su precio de venta propio) o `regla` (costo + margen)."""
+    if item is not None and item.excluded:
+        return "afuera"
+    if item is not None and item.price is not None:
+        return "fijo"
+    return "producto" if product.pricing == PRICING_PRICE else "regla"
+
+
+def product_price(product: Product, item: PriceListItem | None, pl: PriceList | None, *,
+                  cost: Decimal | None = None, price: Decimal | None = None,
+                  use_values: bool = False) -> Decimal | None:
+    """El precio de un producto en una lista (None si no tiene). Con
+    `use_values`, calcula con ese costo y ese precio en vez de los guardados:
+    es la vista previa de una actualización. Gemelo de `listPrice` en el frontend."""
+    if item is not None and item.price is not None and not item.excluded:
+        return item.price
+    if not use_values:
+        cost, price = product.cost, product.price
+    if product.pricing == PRICING_PRICE:
+        return price
+    if pl is None:
+        return compute_price(cost, Decimal(0), 0)
+    return compute_price(cost, pl.markup_pct, pl.rounding)
+
+
 async def prices_for(db: AsyncSession, tenant_id: int, products: list[Product],
                      pl: PriceList | None) -> dict[int, Decimal | None]:
     """El precio de cada producto en la lista. Un producto que la lista deja
     afuera no aparece; uno sin costo ni precio fijo vale None. Sin lista (un
     negocio que nunca abrió Precios), el costo: lo que hace la "General"."""
-    if pl is None:
-        return {p.id: compute_price(p.cost, Decimal(0), 0) for p in products}
-    items = await items_of(db, pl)
+    items = await items_of(db, pl) if pl is not None else {}
     out: dict[int, Decimal | None] = {}
     for p in products:
         item = items.get(p.id)
         if item is not None and item.excluded:
             continue
-        out[p.id] = item.price if item is not None and item.price is not None \
-            else compute_price(p.cost, pl.markup_pct, pl.rounding)
+        out[p.id] = product_price(p, item, pl)
     return out
 
 

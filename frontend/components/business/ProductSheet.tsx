@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { format, isToday, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import api from "@/lib/api";
 import { formatARS, getErrorMessage } from "@/lib/utils";
 import { useExitGhost } from "@/lib/motion";
@@ -20,17 +20,36 @@ const signed = (n: number) => `${n > 0 ? "+" : "−"}${qty(Math.abs(n))}`;
 
 export type ProductAction = "entro" | "ajustar" | "historial" | "editar";
 
+interface PriceChange {
+  id: number;
+  field: "costo" | "precio";
+  old_value: string | null;
+  new_value: string | null;
+  source: "manual" | "masivo" | "compra";
+  created_at: string;
+}
+interface PriceHistory {
+  changes: PriceChange[];
+  suggestion: { purchase_cost: string; purchase_date: string; cost: string | null } | null;
+}
+
+const SOURCE_LABELS: Record<PriceChange["source"], string> = {
+  manual: "a mano", masivo: "actualización de precios", compra: "por una compra",
+};
+
 /**
  * La ficha de un producto, al tocarlo en la lista: cuánto hay, lo que se le
  * puede hacer al stock y lo último que pasó. Reemplaza al menú ⋮ de cada fila,
  * que escondía todo eso detrás de un ícono chico.
  */
-export function ProductSheet({ product, level, canEdit, onAction, onArchived, onClose }: {
+export function ProductSheet({ product, level, canEdit, onAction, onArchived, onPriceChanged, onClose }: {
   product: Product;
   level?: StockLevel;
   canEdit: boolean;
   onAction: (action: ProductAction) => void;
   onArchived: () => void | Promise<void>;
+  /** Se actualizó el costo desde el aviso de una compra. */
+  onPriceChanged?: () => void | Promise<void>;
   onClose: () => void;
 }) {
   const ghost = useExitGhost<HTMLDivElement>();
@@ -45,6 +64,31 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
     api.get<StockMovement[]>(`/stock/movements?product_id=${product.id}&limit=3`)
       .then(({ data }) => setMoves(data)).catch(() => setMoves([]));
   }, [product.id, product.track_stock]);
+
+  // El historial y el aviso de la compra son del dueño: un empleado no ve costos.
+  const [history, setHistory] = useState<PriceHistory | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const loadHistory = () => api.get<PriceHistory>(`/products/${product.id}/price-history`)
+    .then(({ data }) => setHistory(data)).catch(() => {});
+  useEffect(() => {
+    if (canEdit) loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id, canEdit]);
+
+  const answerSuggestion = async (accept: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(`/price-updates/suggestions/${accept ? "apply" : "dismiss"}`, { product_ids: [product.id] });
+      await loadHistory();
+      if (accept) await onPriceChanged?.();
+    } catch (err) {
+      setError(getErrorMessage(err, "No se pudo guardar"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const archive = async () => {
     setArchiving(true);
@@ -61,7 +105,11 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
   const money = (v: number | string | null) => (v !== null && v !== "" ? formatARS(v).replace(/,00$/, "") : null);
   // El precio es el de la lista predeterminada; el costo, lo que se cargó.
   const price = money(product.sale_price) ?? "Sin precio";
-  const cost = money(product.cost);
+  const cost = product.pricing === "precio" ? null : money(product.cost);
+  const suggestion = history?.suggestion ?? null;
+  // Sólo el alta no es historia: se muestra cuando algo cambió.
+  const changes = history?.changes ?? [];
+  const hasHistory = changes.some(c => c.old_value !== null);
   const onHand = level ? Number(level.on_hand) : 0;
   const elaborado = product.kind === "elaborado";
   const photo = usePhotoUrl(product);
@@ -102,6 +150,25 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
               </p>
               {product.barcode && <p className="mt-0.5 font-marca text-xs text-muted-foreground break-all">Código {product.barcode}</p>}
             </div>
+
+            {suggestion && (
+              <div className="mb-2.5 rounded-[22px] bg-[#EEEBFF] px-3.5 pt-3 pb-2.5" data-testid="cost-suggestion">
+                <p className="text-[15px] leading-snug text-foreground">
+                  En la última compra te costó <span className="font-semibold tabular-nums">{money(suggestion.purchase_cost)}</span>
+                  {suggestion.cost !== null && <> y tenés cargado <span className="tabular-nums">{money(suggestion.cost)}</span></>}.
+                </p>
+                <div className="mt-2 flex items-center gap-1">
+                  <button type="button" disabled={busy} onClick={() => answerSuggestion(true)}
+                    className="h-10 px-4 rounded-full bg-ink text-background font-semibold text-sm disabled:opacity-50">
+                    Actualizar el costo
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => answerSuggestion(false)}
+                    className="min-h-[40px] px-3 font-semibold text-sm text-muted-foreground disabled:opacity-50">
+                    Dejar así
+                  </button>
+                </div>
+              </div>
+            )}
 
             {tracked ? (
               <div className={`${VIOLET} rounded-[26px] px-4 pt-3.5 pb-4`} data-testid="product-stock">
@@ -161,6 +228,35 @@ export function ProductSheet({ product, level, canEdit, onAction, onArchived, on
                   className="w-full min-h-[44px] -mt-px border-t border-ink/[0.08] text-left text-[15px] font-semibold text-[#3B2FB3]">
                   Ver todos
                 </button>
+              </div>
+            )}
+
+            {hasHistory && (
+              <div className="mt-2.5 rounded-[22px] bg-white/70 border border-white/80 px-3.5">
+                <button type="button" onClick={() => setHistoryOpen(o => !o)} aria-expanded={historyOpen}
+                  className="w-full min-h-[44px] flex items-center justify-between text-[13px] font-semibold text-[#4A4658]">
+                  Cómo cambió el precio
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${historyOpen ? "rotate-180" : ""}`} />
+                </button>
+                {historyOpen && (
+                  <div className="divide-y divide-ink/[0.08] pb-1" data-testid="price-history">
+                    {changes.map(c => (
+                      <div key={c.id} className="py-2">
+                        <div className="flex items-baseline justify-between gap-3 text-[15px]">
+                          <span className="text-foreground">
+                            {c.field === "precio" ? "Precio" : "Costo"}
+                            <span className="text-muted-foreground"> · {format(parseISO(`${c.created_at}Z`), "d MMM yyyy", { locale: es }).replace(".", "")}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums font-medium">
+                            {c.old_value !== null && <span className="text-muted-foreground font-normal">{money(c.old_value)} → </span>}
+                            {money(c.new_value) ?? "sin cargar"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{c.old_value === null ? "Lo cargaste" : SOURCE_LABELS[c.source]}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

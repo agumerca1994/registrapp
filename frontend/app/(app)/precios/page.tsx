@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { format, isToday, parseISO } from "date-fns";
+import { es } from "date-fns/locale";
+import { ChevronDown, ChevronRight, Plus, TrendingUp } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { isEmployee } from "@/lib/account";
@@ -13,12 +15,35 @@ import { MotionList } from "@/components/ui/motion-list";
 import { Chip } from "@/components/ui/chip";
 import { LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { PriceListForm } from "@/components/business/PriceListForm";
+import { PriceUpdateSheet } from "@/components/business/PriceUpdateSheet";
+import { CostSuggestionsSheet, type CostSuggestion } from "@/components/business/CostSuggestionsSheet";
+
+interface LastUpdate {
+  id: number;
+  mode: "pct" | "monto";
+  value: string;
+  count: number;
+  created_at: string;
+}
+
+function describeUpdate(u: LastUpdate): string {
+  const v = Number(u.value);
+  const amount = u.mode === "pct" ? `${Math.abs(v).toLocaleString("es-AR")}%` : `$${Math.abs(v).toLocaleString("es-AR")}`;
+  // created_at llega en UTC sin zona: con la Z se lee en la hora de acá.
+  const at = parseISO(`${u.created_at}Z`);
+  const when = isToday(at) ? "hoy" : `el ${format(at, "d MMM", { locale: es }).replace(".", "")}`;
+  return `${v > 0 ? "Subiste" : "Bajaste"} ${amount} a ${u.count} ${u.count === 1 ? "producto" : "productos"}, ${when}`;
+}
 
 /**
  * Precios: las listas del negocio. Cada una es una regla sobre el costo
  * (margen + redondeo); tocar una muestra lo que vale cada producto en ella y
  * deja fijar un precio o sacar un producto. La predeterminada es la que usa
  * una venta si no se elige otra.
+ *
+ * Arriba, lo que mueve los precios: "Actualizar precios" (muchos a la vez,
+ * con deshacer) y el aviso de las compras que trajeron otro costo. Las dos
+ * cosas son del dueño; un empleado ve sólo las listas.
  */
 export default function PreciosPage() {
   const router = useRouter();
@@ -30,10 +55,36 @@ export default function PreciosPage() {
   const [loadError, setLoadError] = useState(false);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [last, setLast] = useState<LastUpdate | null>(null);
+  const [suggestions, setSuggestions] = useState<CostSuggestion[]>([]);
+  const [undoing, setUndoing] = useState(false);
 
+  const loadUpdates = () => {
+    if (!canEdit) return;
+    api.get<LastUpdate | null>("/price-updates/last").then(r => setLast(r.data)).catch(() => {});
+    api.get<CostSuggestion[]>("/price-updates/suggestions").then(r => setSuggestions(r.data)).catch(() => {});
+  };
   const load = async () => {
     const { data } = await api.get<PriceList[]>("/price-lists", { params: { include_inactive: true } });
     setLists(data);
+    loadUpdates();
+  };
+  const undo = async () => {
+    if (!last) return;
+    setUndoing(true);
+    try {
+      const { data } = await api.post<{ reverted: number; kept: number }>(`/price-updates/${last.id}/undo`);
+      reaccionar("guardado", data.kept
+        ? `Volvieron ${data.reverted}; ${data.kept} ya los habías cambiado después y quedaron así`
+        : "Los precios volvieron a como estaban");
+      loadUpdates();
+    } catch {
+      reaccionar("error", "No se pudo deshacer");
+    } finally {
+      setUndoing(false);
+    }
   };
   const retry = () => {
     setLoading(true);
@@ -71,8 +122,37 @@ export default function PreciosPage() {
         )}
       </div>
       <p className="px-1 text-[15px] leading-snug text-[#4A4658]">
-        Cada lista es el costo de los productos más un margen. Lo que cambia el costo cambia todas las listas.
+        Cada lista es el costo de los productos más un margen; un elaborado con precio de venta propio vale lo mismo en todas.
       </p>
+
+      {canEdit && !loading && !loadError && (
+        <div className="space-y-2">
+          {suggestions.length > 0 && (
+            <button type="button" onClick={() => setReviewing(true)} data-testid="cost-suggestions"
+              className="w-full flex items-center gap-3 rounded-[22px] bg-[#EEEBFF] px-4 py-3 text-left active:scale-[0.99] transition-transform">
+              <span className="min-w-0 flex-1 text-[15px] leading-snug text-foreground">
+                {suggestions.length === 1
+                  ? <><b className="font-semibold">{suggestions[0].name}</b> te costó distinto en la última compra</>
+                  : <><b className="font-semibold">{suggestions.length} productos</b> te costaron distinto en las últimas compras</>}
+              </span>
+              <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" />
+            </button>
+          )}
+          <button type="button" onClick={() => setUpdating(true)}
+            className="w-full h-12 inline-flex items-center justify-center gap-2 rounded-full bg-ink text-background font-semibold text-[15px] active:scale-[0.98] transition-transform duration-100">
+            <TrendingUp className="w-4 h-4" /> Actualizar precios
+          </button>
+          {last && (
+            <div className="flex items-center justify-between gap-3 px-1.5 text-sm" data-testid="last-update">
+              <span className="min-w-0 text-muted-foreground">{describeUpdate(last)}</span>
+              <button type="button" onClick={undo} disabled={undoing}
+                className="shrink-0 min-h-[40px] px-1 font-semibold text-[#3B2FB3] disabled:opacity-50">
+                Deshacer
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-px" aria-busy="true">
@@ -96,6 +176,22 @@ export default function PreciosPage() {
         </MotionList>
       )}
 
+      {updating && (
+        <PriceUpdateSheet onClose={() => setUpdating(false)}
+          onDone={u => {
+            setUpdating(false);
+            reaccionar("guardado", u.count === 1 ? "Actualizaste 1 producto" : `Actualizaste ${u.count} productos`);
+            loadUpdates();
+          }} />
+      )}
+      {reviewing && (
+        <CostSuggestionsSheet items={suggestions} onClose={() => setReviewing(false)}
+          onDone={n => {
+            setReviewing(false);
+            if (n) reaccionar("guardado", n === 1 ? "Costo actualizado" : `${n} costos actualizados`);
+            loadUpdates();
+          }} />
+      )}
       {creating && (
         <PriceListForm onClose={() => setCreating(false)}
           onSaved={async l => {

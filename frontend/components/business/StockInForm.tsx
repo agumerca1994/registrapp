@@ -60,7 +60,10 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
   const produced = kind === "elaborado";
   const unit: Product["unit"] = creating ? newUnit : selected?.unit ?? "unidad";
   const qtyText = (n: number | string) => qtyWithUnit(n, unit);
-  const priceLabel = newUnit === "kg" ? "Costo del kilo" : newUnit === "porcion" ? "Costo de la porción" : "Costo";
+  // Un elaborado nuevo va con su precio de venta; lo de reventa, con su costo
+  // (las listas le suman su margen). Ver ProductFormModal.
+  const priceLabel = `${newKind === "elaborado" ? "Precio de venta" : "Costo"}${
+    newUnit === "kg" ? " del kilo" : newUnit === "porcion" ? " de la porción" : ""}`;
   const question = qtyQuestion(unit, produced ? "hiciste" : "entraron");
   const term = foldText(query.trim());
   const matches = term ? active.filter(p => foldText(p.name).includes(term) || p.barcode === query.trim()) : active;
@@ -102,7 +105,9 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
       if (creating) {
         const { data } = await api.post<Product>("/products", {
           name: query.trim(), kind: newKind, unit: newUnit,
-          cost: newPrice.trim() ? parseAmount(newPrice) : null,
+          ...(newKind === "elaborado"
+            ? { pricing: "precio", price: newPrice.trim() ? parseAmount(newPrice) : null }
+            : { cost: newPrice.trim() ? parseAmount(newPrice) : null }),
           barcode: cleanCode(newCode) || null,
         });
         product = data;

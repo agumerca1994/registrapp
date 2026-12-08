@@ -138,7 +138,8 @@ export default function PriceListPage() {
                       <p className={`font-semibold text-[15.5px] truncate ${out ? "text-muted-foreground" : "text-foreground"}`}>{p.name}</p>
                       <p className="text-sm text-muted-foreground truncate">
                         {out ? "No se vende en esta lista"
-                          : pp?.source === "fijo" ? "Precio fijo"
+                          : pp?.source === "fijo" ? "Precio fijo en esta lista"
+                          : pp?.source === "producto" ? "Precio fijo del producto"
                           : cost ? <>Costo <span className="tabular-nums">{cost}</span></> : "Sin costo"}
                       </p>
                     </div>

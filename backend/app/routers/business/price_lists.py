@@ -63,8 +63,7 @@ async def list_prices(
     items = await service.items_of(db, pl)
     out = []
     for p in products:
-        item = items.get(p.id)
-        source = "afuera" if item and item.excluded else "fijo" if item and item.price is not None else "regla"
+        source = service.price_source(p, items.get(p.id))
         out.append(ProductPriceOut(product_id=p.id, price=prices.get(p.id), source=source))
     return out
 
@@ -83,5 +82,5 @@ async def set_price_list_item(
     item = await service.set_item(db, pl, product, price=body.price, excluded=body.excluded)
     price = (await service.prices_for(db, tenant_id, [product], pl)).get(product.id)
     await db.commit()
-    source = "afuera" if item and item.excluded else "fijo" if item else "regla"
+    source = service.price_source(product, item)
     return ProductPriceOut(product_id=product.id, price=price, source=source)
