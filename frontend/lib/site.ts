@@ -16,6 +16,7 @@ export const appHref = (path: string) => (APP_URL ? `${APP_URL}${path}` : path);
 export const siteHref = (path: string) => (SITE_URL ? `${SITE_URL}${path}` : path);
 
 /** Rutas del sitio público (por prefijo). Lo demás es de la app. */
-const PUBLIC_PREFIXES = ["/hogar", "/negocio", "/conectar", "/instalar", "/legal"];
+// /c es el catálogo de un negocio: lo abre su cliente, que no tiene cuenta.
+const PUBLIC_PREFIXES = ["/hogar", "/negocio", "/conectar", "/instalar", "/legal", "/c"];
 export const isPublicPath = (path: string) =>
   path === "/" || PUBLIC_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));

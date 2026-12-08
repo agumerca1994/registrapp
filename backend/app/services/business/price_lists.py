@@ -90,9 +90,10 @@ async def create_list(db: AsyncSession, tenant_id: int, *, name: str, markup_pct
     name, key = name_and_key(name)
     _check(markup_pct, rounding)
     await ensure_default(db, tenant_id)
-    count = len(await list_lists(db, tenant_id, include_inactive=True))
+    # Cuentan las activas: una archivada no se usa, y si contara, archivar no liberaría lugar.
+    count = len(await list_lists(db, tenant_id))
     if count >= MAX_LISTS:
-        raise HTTPException(409, f"Hasta {MAX_LISTS} listas por negocio")
+        raise HTTPException(409, f"Hasta {MAX_LISTS} listas activas por negocio")
     await _assert_name_free(db, tenant_id, key)
     pl = PriceList(tenant_id=tenant_id, name=name, name_key=key, markup_pct=markup_pct, rounding=rounding)
     db.add(pl)
@@ -127,7 +128,9 @@ async def update_list(db: AsyncSession, pl: PriceList, updates: dict) -> PriceLi
         if pl.is_default:
             raise HTTPException(409, "La predeterminada no se archiva: elegí otra primero")
         pl.is_active = False
-    elif updates.get("is_active") is True:
+    elif updates.get("is_active") is True and not pl.is_active:
+        if len(await list_lists(db, pl.tenant_id)) >= MAX_LISTS:
+            raise HTTPException(409, f"Hasta {MAX_LISTS} listas activas: archivá otra primero")
         pl.is_active = True
     await db.flush()
     if updates.get("is_default"):

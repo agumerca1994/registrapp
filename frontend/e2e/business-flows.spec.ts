@@ -360,6 +360,52 @@ test("actualizar precios: sube el costo y el precio propio, queda en el historia
   }
 });
 
+test("catálogo: se comparte una lista, el cliente arma el pedido por WhatsApp y apagarlo mata el link", async ({ page, request }) => {
+  const stamp = Date.now();
+  const listName = `E2E Catálogo ${stamp}`;
+  const name = `E2E Medialuna ${stamp}`;
+  await page.goto("/precios");
+  const a = api(request, await tokenOf(page));
+  const product = await a.post("/products", { name, kind: "reventa", cost: 500 });
+  const list = await a.post("/price-lists", { name: listName, markup_pct: 100 });
+  try {
+    await page.goto(`/precios/${list.id}`);
+    await page.getByRole("button", { name: "Compartir como catálogo" }).click();
+    const card = page.getByTestId("catalog-card");
+    await expect(card).toContainText("Catálogo compartido");
+    await card.getByRole("button", { name: /^(Agregar|Cambiar)$/ }).click();
+    await page.getByLabel("Número de WhatsApp").fill("351 123 4567");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await expect(card).toContainText("+54 9 3511234567");
+
+    const shared = (await a.get("/price-lists")).find((l: { id: number }) => l.id === list.id);
+    expect(shared.catalog_phone).toBe("+5493511234567");
+
+    // Lo que ve el cliente: el precio de esta lista (500 + 100%), y el pedido sale por WhatsApp.
+    await page.goto(`/c/${shared.catalog_token}`);
+    const item = page.getByTestId("catalog-item").filter({ hasText: name });
+    await expect(item).toContainText("$ 1.000");
+    await page.getByRole("button", { name: `Agregar ${name}` }).click();
+    await page.getByRole("button", { name: `Sumar ${name}` }).click();
+    const order = page.getByTestId("catalog-order");
+    await expect(order).toContainText("$ 2.000");
+    const href = decodeURIComponent((await order.getAttribute("href")) ?? "");
+    expect(href).toContain("https://wa.me/5493511234567?text=");
+    expect(href).toContain(`2 × ${name}`);
+
+    // Dejar de compartir: el link deja de andar.
+    await page.goto(`/precios/${list.id}`);
+    await page.getByRole("button", { name: "Dejar de compartir" }).click();
+    await page.getByRole("button", { name: "Sí" }).click();
+    await expect(card).toContainText("Compartir como catálogo");
+    await page.goto(`/c/${shared.catalog_token}`);
+    await expect(page.getByText("Este catálogo ya no está disponible")).toBeVisible();
+  } finally {
+    await a.patch(`/price-lists/${list.id}`, { is_active: false });
+    await a.patch(`/products/${product.id}`, { is_active: false });
+  }
+});
+
 test("listas de precios: costo + margen, un precio fijo y la venta con otra lista", async ({ page, request }) => {
   const stamp = Date.now();
   const listName = `E2E Mayorista ${stamp}`;

@@ -12,8 +12,8 @@ export const LEGAL = {
   owner: "Miguel Agustín Mercado",
   cuit: "20-37726925-0",
   email: "consultas@tood.com.ar",
-  updated: "30 de noviembre de 2026",
-  version: "0.7",
+  updated: "8 de diciembre de 2026",
+  version: "0.8",
   draft: true,
 };
 

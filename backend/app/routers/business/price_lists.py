@@ -4,8 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import (
-    PriceListIn, PriceListItemIn, PriceListOut, PriceListUpdate, ProductPriceOut,
+    CatalogShareIn, PriceListIn, PriceListItemIn, PriceListOut, PriceListUpdate, ProductPriceOut,
 )
+from app.services.business import catalog
 from app.services.business import price_lists as service
 from app.services.business import products as products_service
 
@@ -84,3 +85,30 @@ async def set_price_list_item(
     await db.commit()
     source = service.price_source(product, item)
     return ProductPriceOut(product_id=product.id, price=price, source=source)
+
+
+@router.put("/{list_id}/catalog", response_model=PriceListOut)
+async def share_catalog(
+    list_id: int,
+    body: CatalogShareIn,
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Comparte la lista como catálogo (o le cambia el link o el WhatsApp de los pedidos)."""
+    pl = await service.assert_owns_list(db, actor.user.tenant_id, list_id)
+    await catalog.share(db, pl, phone=body.phone, default_phone=actor.user.whatsapp_phone,
+                        regenerate=body.regenerate)
+    await db.commit()
+    return pl
+
+
+@router.delete("/{list_id}/catalog", response_model=PriceListOut)
+async def unshare_catalog(
+    list_id: int,
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    pl = await service.assert_owns_list(db, actor.user.tenant_id, list_id)
+    await catalog.unshare(db, pl)
+    await db.commit()
+    return pl

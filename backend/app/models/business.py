@@ -137,6 +137,11 @@ class PriceList(Base):
     rounding: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # El catálogo de la lista: un link público que no se puede adivinar (NULL =
+    # no se comparte). Cambiarlo mata el link viejo.
+    catalog_token: Mapped[str | None] = mapped_column(String(32), nullable=True, unique=True)
+    # A qué WhatsApp mandan los pedidos que se arman en el catálogo (+dígitos).
+    catalog_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

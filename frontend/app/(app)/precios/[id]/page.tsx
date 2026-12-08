@@ -18,6 +18,7 @@ import { EmptyState, LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { ProductThumb } from "@/components/business/ProductPhoto";
 import { PriceListForm } from "@/components/business/PriceListForm";
 import { PriceItemSheet } from "@/components/business/PriceItemSheet";
+import { CatalogCard } from "@/components/business/CatalogCard";
 
 /** Una lista de precios: cuánto vale cada producto en ella y de dónde sale. */
 export default function PriceListPage() {
@@ -110,6 +111,8 @@ export default function PriceListPage() {
               </div>
             )}
           </div>
+
+          {canEdit && <CatalogCard list={list} products={products} prices={prices} onChanged={load} />}
 
           {products.length > 8 && (
             <FilterBar>

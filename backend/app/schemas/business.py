@@ -297,6 +297,31 @@ class PriceListOut(BaseModel):
     rounding: int
     is_default: bool
     is_active: bool
+    # El link público del catálogo (NULL = no se comparte) y a qué WhatsApp van los pedidos.
+    catalog_token: str | None = None
+    catalog_phone: str | None = None
+
+
+class CatalogShareIn(BaseModel):
+    """Prende el catálogo de la lista. Sin `phone`, queda el que tenía o el
+    WhatsApp vinculado de quien lo prende; `regenerate` cambia el link."""
+    phone: str | None = None
+    regenerate: bool = False
+
+
+class CatalogProductOut(BaseModel):
+    id: int
+    name: str
+    unit: str
+    price: Decimal
+    color: str | None = None
+    photo_rev: int | None = None
+
+
+class CatalogOut(BaseModel):
+    business: str
+    phone: str | None = None
+    products: list[CatalogProductOut]
 
 
 class PriceListItemIn(BaseModel):
