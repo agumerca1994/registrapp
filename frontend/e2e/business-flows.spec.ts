@@ -637,6 +637,8 @@ test("cuenta corriente: una venta a cuenta se cobra después en Cuentas corrient
     // 1. Vender a cuenta: el cliente se crea en el mismo paso, sólo con el nombre.
     await page.goto("/ventas?nueva=1");
     await page.getByLabel("Total cobrado").fill("2500");
+    // El cliente no se elige en la venta: sólo cuando se cobra "A cuenta".
+    await expect(page.getByTestId("sale-customer")).toHaveCount(0);
     await page.getByRole("button", { name: /^Cobrar/ }).click();
     await page.getByRole("button", { name: "A cuenta", exact: true }).click();
     await page.getByTestId("customer-picker").getByLabel("Nombre del cliente").fill(name);
@@ -666,11 +668,17 @@ test("cuenta corriente: una venta a cuenta se cobra después en Cuentas corrient
     await row.click();
     const sheet = page.getByTestId("customer-sheet");
     await expect(sheet.getByTestId("customer-balance")).toHaveText(/2\.500$/);
+    await expect(sheet.getByTestId("customer-archive")).toHaveCount(0);
     await sheet.getByRole("button", { name: "Cobrar" }).click();
     await expect(sheet.getByLabel("¿Cuánto te pagó?")).toHaveValue("2.500");
     await sheet.getByRole("button", { name: "Guardar el pago" }).click();
     await expect(sheet.getByTestId("customer-balance")).toHaveText("Al día");
     await expect(sheet.getByTestId("account-entry")).toHaveCount(2);
+
+    // 3. Al día, se archiva desde la ficha y sale de la lista.
+    await sheet.getByTestId("customer-archive").click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("customer-row").filter({ hasText: name })).toHaveCount(0);
   } finally {
     if (made.customer) {
       const acc: { entries: { kind: string; id: number }[] } = await a.get(`/customers/${made.customer}/account`);

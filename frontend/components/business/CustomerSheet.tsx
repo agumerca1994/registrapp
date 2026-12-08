@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import { MessageCircle, X } from "lucide-react";
+import { Archive, MessageCircle, X } from "lucide-react";
 import api from "@/lib/api";
 import { formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
@@ -141,6 +141,13 @@ export function CustomerSheet({ customer, businessName, canEdit, onEdit, onClose
               className="h-12 rounded-full bg-ink text-background font-semibold text-[15px] disabled:opacity-50 active:scale-[0.98] transition-transform duration-100">
               Cobrar
             </button>
+            {/* Al día, lo que sigue es archivarlo: queda a mano, no al fondo de la hoja. */}
+            {owes === 0 && canEdit && c.is_active && (
+              <button type="button" onClick={archive} data-testid="customer-archive"
+                className="h-12 rounded-full bg-white border border-border inline-flex items-center justify-center gap-1.5 font-semibold text-[15px] text-foreground">
+                <Archive className="w-4 h-4" /> Archivar
+              </button>
+            )}
             {owes > 0 && (c.phone ? (
               <a href={waLink(c.phone, message)} target="_blank" rel="noopener noreferrer"
                 className="h-12 rounded-full bg-white border border-border inline-flex items-center justify-center gap-1.5 font-semibold text-[15px] text-foreground">
@@ -221,10 +228,13 @@ export function CustomerSheet({ customer, businessName, canEdit, onEdit, onClose
             {canEdit ? (
               <button type="button" onClick={onEdit} className="min-h-[44px] font-semibold text-[15px] text-[#3B2FB3]">Editar</button>
             ) : <span />}
-            {canEdit && (
+            {canEdit && !c.is_active && (
               <button type="button" onClick={archive} className="min-h-[44px] font-semibold text-[15px] text-muted-foreground">
-                {c.is_active ? "Archivar" : "Restaurar"}
+                Restaurar
               </button>
+            )}
+            {canEdit && c.is_active && owes !== 0 && (
+              <span className="text-sm text-muted-foreground text-right">Se archiva cuando queda al día</span>
             )}
           </div>
         )}

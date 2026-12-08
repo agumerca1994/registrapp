@@ -72,7 +72,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
   const [picking, setPicking] = useState(false);
   const { customers } = useCustomers();
   const customer = customers.find(c => c.id === draft.customer_id) ?? null;
-  const { methods: allMethods, active: activeMethods, loaded: methodsLoaded } = usePaymentMethods();
+  const { methods: allMethods } = usePaymentMethods();
   const [ranking, setRanking] = useState<number[]>([]);
   // null = la fila de sugerencias; un texto = buscando en todo el catálogo.
   const [query, setQuery] = useState<string | null>(null);
@@ -218,10 +218,8 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
     const problem = validateSale({ ...draft, split: null });
     if (problem) { setError(problem); return; }
     setError(null);
-    if (!editing && methodsLoaded && activeMethods.length === 1 && !draft.customer_id) {
-      void save({ ...draft, method: activeMethods[0].key, split: null });
-      return;
-    }
+    // Siempre pregunta cómo se cobró, aunque haya un solo medio: "A cuenta"
+    // también está ahí, y es el único lugar donde se elige el cliente.
     setCharging(true);
   };
 
@@ -272,23 +270,6 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                 </button>
               )}
             </div>
-
-            {/* El cliente aparece cuando hay alguno (o ya se eligió): lo opcional no carga la pantalla. */}
-            {(customers.length > 0 || customer) && (
-              <div className="flex items-center gap-2 px-1" data-testid="sale-customer">
-                <span className="shrink-0 text-sm text-muted-foreground">Cliente</span>
-                <button type="button" onClick={() => setPicking(true)}
-                  className={`min-w-0 max-w-[260px] min-h-[40px] px-3.5 rounded-full border text-sm font-medium truncate ${customer ? "bg-ink text-background border-ink" : "bg-card text-muted-foreground border-border"}`}>
-                  {customer?.name ?? "Elegir (opcional)"}
-                </button>
-                {customer && (
-                  <button type="button" onClick={() => set({ customer_id: null })} aria-label="Sacar el cliente"
-                    className="w-10 h-10 shrink-0 inline-flex items-center justify-center text-muted-foreground">
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            )}
 
             {/* Con una sola lista no hay nada que elegir. */}
             {lists.length > 1 && listId !== null && (
