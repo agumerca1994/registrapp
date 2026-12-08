@@ -104,12 +104,9 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
         {!editing && <ProductTour tourId="product-form" steps={PRODUCT_FORM_STEPS} />}
         <form onSubmit={e => { e.preventDefault(); save(); }} className={FORM_SHEET_FORM}>
           <div className={FORM_SHEET_BODY}>
-            <div data-tour="product-price">
-              <AmountField label={costLabel} hint="(opcional)" currency="ARS" placeholder="1.000"
-                value={price} onChange={e => setPrice(e.target.value)}
-                footer={<ListPreview cost={price.trim() ? parseAmount(price) : null} />} />
-            </div>
-            {/* La foto al lado del nombre: así se reconoce un producto. */}
+            {/* Qué es, después cuánto: la foto con el nombre (así se reconoce un
+                producto), el tipo y cómo se vende (que cambia el rótulo del
+                costo), y al final el costo y el código. */}
             <div className="flex items-end gap-3">
               <PhotoPicker url={photoUrl} onChange={setPhoto} />
               <div data-tour="product-name" className="min-w-0 flex-1">
@@ -131,6 +128,21 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
               />
             </div>
             <div>
+              <FieldLabel>Se vende por</FieldLabel>
+              <SegmentedToggle<Unit>
+                className="mt-1"
+                ariaLabel="Unidad"
+                value={unit}
+                onChange={setUnit}
+                options={(Object.keys(UNIT_LABELS) as Unit[]).map(u => ({ value: u, label: UNIT_LABELS[u] }))}
+              />
+            </div>
+            <div data-tour="product-price">
+              <AmountField label={costLabel} hint="(opcional)" currency="ARS" placeholder="1.000"
+                value={price} onChange={e => setPrice(e.target.value)}
+                footer={<ListPreview cost={price.trim() ? parseAmount(price) : null} />} />
+            </div>
+            <div>
               <FieldLabel hint="(opcional)">Código</FieldLabel>
               <div className="relative">
                 <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código"
@@ -142,16 +154,6 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
                   <ScanBarcode className="w-5 h-5" />
                 </button>
               </div>
-            </div>
-            <div>
-              <FieldLabel>Se vende por</FieldLabel>
-              <SegmentedToggle<Unit>
-                className="mt-1"
-                ariaLabel="Unidad"
-                value={unit}
-                onChange={setUnit}
-                options={(Object.keys(UNIT_LABELS) as Unit[]).map(u => ({ value: u, label: UNIT_LABELS[u] }))}
-              />
             </div>
             {editing && (
               <button type="button" disabled={saving} onClick={() => save({ is_active: !product!.is_active })}
