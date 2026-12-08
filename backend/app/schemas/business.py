@@ -362,6 +362,8 @@ class PriceUpdateRowOut(BaseModel):
     # El precio en la lista predeterminada, antes y después.
     sale_old: Decimal | None = None
     sale_new: Decimal | None = None
+    # Tiene precio fijo en la predeterminada: actualizarlo no cambia lo de venta.
+    sale_fixed: bool = False
     # Por qué no se puede actualizar ("sin costo", "quedaría negativo").
     skip: str | None = None
 

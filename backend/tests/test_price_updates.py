@@ -58,6 +58,17 @@ async def test_bulk_update_preview_apply_and_undo(db):
     assert await svc.last_update(db, 1) is None
 
 
+async def test_preview_flags_fixed_price_in_default_list(db):
+    """Con precio fijo en la predeterminada, el producto se actualiza pero se
+    sigue vendiendo a ese precio: la vista previa lo dice."""
+    coca = await products.create_product(db, 1, name="Coca", kind="reventa", cost=D(1000))
+    general = await pl_svc.create_list(db, 1, name="Mostrador", markup_pct=D(0), is_default=True)
+    await pl_svc.set_item(db, general, coca, price=D(1500), excluded=False)
+    (row,) = await svc.preview(db, 1, scope="todos", mode="pct", value=D(10))
+    assert row["sale_fixed"] is True and row["new"] == D("1100.00")
+    assert row["sale_old"] == row["sale_new"] == D(1500)
+
+
 async def test_bulk_update_validations(db):
     await products.create_product(db, 1, name="Coca", kind="reventa", cost=D(100))
     for kwargs in ({"value": D(0)}, {"value": D(-100)}, {"value": D(5), "rounding": 7},
