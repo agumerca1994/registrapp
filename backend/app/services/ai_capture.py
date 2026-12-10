@@ -396,7 +396,7 @@ async def suggest_categories(descriptions: list[str], categories: list[str]) -> 
 # Cuando el código no entendió un mensaje. Igual que con los comprobantes, la IA
 # sólo lee: devuelve una acción de una lista cerrada con sus datos, y la ejecuta
 # el bot por los mismos caminos que el texto que sí entiende. Nunca escribe, y lo
-# único que redacta (`reply`) se usa sólo para contestar charla, a quien la escribió.
+# único que redacta (`reply`) se usa sólo para contestar charla o pedir lo que falta, a quien la escribió.
 ACTION_EXPENSE = "gasto"
 ACTION_INCOME = "ingreso"
 ACTION_SALE = "venta"
@@ -455,7 +455,9 @@ la pregunta si es una de las opciones.
 rioplatense, de una o dos oraciones, sin emojis. Podés decir que anota gastos, ingresos, gastos con tarjeta y \
 compartidos, por texto, foto o PDF. No prometas nada más.
 - "fuera_de_alcance": pide otra cosa (una consulta de datos, un consejo, algo que no es anotar).
-- "no_entiendo": no alcanza para saber qué quiere. Mejor esto que adivinar.
+- "no_entiendo": no alcanza para saber qué quiere. Mejor esto que adivinar. reply es una o dos oraciones en \
+español rioplatense, sin emojis, que le piden lo que falta para anotarlo (por ejemplo cuánto fue y en qué). Si \
+habla de un comprobante, pedile que lo mande de nuevo o que escriba el monto y el comercio.
 
 Los campos que no apliquen van vacíos ("", 0 o []). No inventes montos: si no dijo cuánto, amount es 0. date es \
 AAAA-MM-DD sólo si dijo una fecha; si no, "". Si la categoría que nombra está en la lista, usá ese nombre exacto."""
