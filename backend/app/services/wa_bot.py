@@ -3235,6 +3235,10 @@ async def _run_intent(
         return await _do_undo(db, user, inbound)
     if action == ai_capture.ACTION_CHAT and intent.reply:
         return await say(intent.reply)
+    # Una explicación sin monto ("pagué con QR, no es un ingreso") merece que le
+    # pidan lo que falta, no la ayuda entera (caso real, 2026-12-10).
+    if action == ai_capture.ACTION_UNKNOWN and intent.reply:
+        return await say(intent.reply)
     if action == ai_capture.ACTION_OUT_OF_SCOPE:
         return await say(MSG_OUT_OF_SCOPE.format(url=settings.FRONTEND_URL))
     return None

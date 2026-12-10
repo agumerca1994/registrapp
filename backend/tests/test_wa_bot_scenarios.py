@@ -517,6 +517,14 @@ async def test_ia_charla_contesta_lo_que_redacto(db, ai):
     assert await _say(db, "para que servis vos") == "Anoto gastos e ingresos."
 
 
+async def test_ia_sin_monto_pide_lo_que_falta(db, ai):
+    """Caso real (2026-12-10): una explicación sin monto recibía la ayuda entera."""
+    ai.intent = _intent("no_entiendo", reply="¿Cuánto fue y dónde compraste? O mandame de nuevo el comprobante.")
+    reply = await _say(db, "no es un pago, hice una compra y pagué con QR")
+    assert reply.startswith("¿Cuánto fue")
+    assert (await db.scalar(select(ExpenseEntry))) is None
+
+
 async def test_ia_contesta_la_pregunta_abierta(db, ai):
     await _cat(db, "Comida")
     await _say(db, "5000 zzz qqq")
