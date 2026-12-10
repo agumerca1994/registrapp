@@ -996,6 +996,16 @@ async def _read_with_ai(
             return await _capture_income(
                 db, user, inbound, draft, notes=reading.merchant or None, lines=reading.lines,
             )
+        # Un pago con QR o "Pagaste" trae tu nombre como origen, y la IA lo puede
+        # leer como plata que te entró de vos mismo (caso real, 2026-12-10). Una
+        # transferencia de tu nombre a tu nombre no se carga sin preguntar.
+        if hints.kind != "income" and await _is_own_name(db, user, reading.merchant):
+            draft = quick_capture.QuickDraft(
+                amount=reading.amount, currency=reading.currency,
+                expense_date=reading.receipt_date or ar_today(),
+                term=reading.category or "Comprobante", legacy=False, description=hints.note,
+            )
+            return await _ask_own_transfer(db, user, inbound, draft, "transferencia")
         return await _capture_incoming(
             db, user, inbound, reading.amount, reading.currency, reading.receipt_date, reading.merchant,
             note=hints.note,
