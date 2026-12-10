@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.20.3",
+    date: "2026-12-10",
+    notes: [
+      "El bot de WhatsApp vuelve a escuchar audios: mandale “gasté 12 lucas en la verdulería” hablado y lo anota.",
+    ],
+  },
+  {
     version: "1.20.2",
     date: "2026-12-10",
     notes: [
