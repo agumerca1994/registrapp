@@ -617,3 +617,20 @@ async def test_payslip_with_no_matching_concept_says_so(db, ai):
     replies = await wa_bot.handle(db, USER, _img("I1"))
     assert "No encontré en el recibo los campos de «Sueldo»" in replies[0]
     assert (await _entry_with_items(db)).items == []
+
+
+async def test_a_qr_payment_read_as_income_from_yourself_asks(db, ai):
+    """Caso real (2026-12-10): un pago con QR trae al titular como origen y la IA
+    lo leyó como plata que le entró de sí mismo. No se carga como ingreso."""
+    from app.models.income import IncomeEntry
+    from app.models.tenant import Tenant
+    from app.models.user import User, UserRole
+
+    db.add(Tenant(id=1, name="Casa", code="CASA0001"))
+    db.add(User(id=1, firebase_uid="u1", tenant_id=1, email="a@example.com", role=UserRole.admin,
+                first_name="Ana", last_name="Gómez", display_name="Ana Gómez"))
+    await db.flush()
+    ai.reading = _reading(kind="transferencia_recibida", merchant="Ana Maria Gomez", amount=Decimal("13000"))
+    replies = await wa_bot.handle(db, USER, _img("I1"))
+    assert "está a tu nombre" in replies[0] and "La pagué yo" in replies[0]
+    assert (await db.scalar(select(IncomeEntry))) is None
