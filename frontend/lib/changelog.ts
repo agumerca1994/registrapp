@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.20.2",
+    date: "2026-12-10",
+    notes: [
+      "Bot de WhatsApp: si mandás un comprobante a tu nombre, como un pago con QR, te pregunta si fue un gasto, plata que te entró o un pase entre tus cuentas, en vez de cargarlo como ingreso.",
+    ],
+  },
+  {
     version: "1.20.1",
     date: "2026-12-08",
     notes: [
