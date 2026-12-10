@@ -97,7 +97,10 @@ transferencia o de pago enviado, recibo de pago). "factura_servicio" si es la \
 factura o el resumen de un servicio (luz, gas, agua, teléfono, celular, internet, \
 cable, expensas) que trae un total a pagar y un vencimiento: todavía no es un pago, \
 aunque diga débito automático. "transferencia_recibida" si es plata que le \
-ENTRÓ (te transfirieron, transferencia recibida, depósito). "recibo_sueldo" si es un \
+ENTRÓ (te transfirieron, transferencia recibida, depósito). Un pago con QR o con \
+dinero en cuenta ("Pagaste", "Pago con QR", "Pagaste a…") es "gasto" aunque muestre \
+el nombre de quien pagó como origen: lo que manda es el destino, el comercio. \
+"recibo_sueldo" si es un \
 recibo de sueldo o de haberes. "resumen_tarjeta" si es el resumen \
 mensual de una tarjeta de crédito con muchos consumos. "no_es_comprobante" si no es \
 ninguna de esas cosas o no se lee.
