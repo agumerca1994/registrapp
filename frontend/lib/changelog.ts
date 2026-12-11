@@ -11,6 +11,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.21.0",
+    date: "2026-12-11",
+    notes: [
+      "Negocio nuevo: Inicio te pregunta si vendiste algo y abre la venta o el cierre de caja ahí mismo, sin nada que configurar antes.",
+      "Si vendés algo que todavía no es un producto, te ofrece agregarlo, cargar cuánto hay y avisarte cuando se esté acabando.",
+      "Ya no hay una lista de precios \"General\": al cargar tu primer producto con costo te lleva a crear la primera.",
+      "Ventas: cada venta muestra arriba cómo se cobró y abajo lo que se vendió. El total se suma solo apenas lo vendido tiene precio.",
+      "El mínimo de stock se cambia editando el producto, y los textos que escribís empiezan con mayúscula.",
+    ],
+  },
+  {
     version: "1.20.5",
     date: "2026-12-10",
     notes: [
