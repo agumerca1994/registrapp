@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.26.1",
+    date: "2026-12-11",
+    notes: [
+      "Egresos: en el gasto de una compra el comprobante va al lado del proveedor, y el proveedor ya no se repite en la lista.",
+    ],
+  },
+  {
     version: "1.26.0",
     date: "2026-12-11",
     notes: [
