@@ -11,6 +11,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.23.0",
+    date: "2026-12-11",
+    notes: [
+      "Compras: tocá \"Iniciar compra\" en una lista y cargá cuánto llevaste y a qué costo. La fecha es hoy, y la podés cambiar.",
+      "Sumá el IVA, percepciones o un descuento para que el total cierre con la factura.",
+      "Se guarda sola: si salís, la lista queda \"Compra en curso\" y la retomás cuando quieras.",
+      "Al finalizar, se carga el gasto, entra el stock y, si querés, se actualizan los costos. Elegís el proveedor y si la lista queda igual, vacía o se borra.",
+    ],
+  },
+  {
     version: "1.22.1",
     date: "2026-12-11",
     notes: [
