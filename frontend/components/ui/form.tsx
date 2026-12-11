@@ -246,11 +246,14 @@ export function MonthField({ value, onChange, min, max, required, disabled, clas
 }
 
 /** Single date, same calendar as the filter bar's range picker. */
-export function DateField({ value, onChange, placeholder = "Elegí una fecha", required }: {
+export function DateField({ value, onChange, placeholder = "Elegí una fecha", required, chip, ariaLabel }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   required?: boolean;
+  /** Una píldora chica con la fecha corta ("11 dic"), sin borrar: para ponerla al lado de un título. */
+  chip?: boolean;
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => startOfMonth(value ? parseISO(value) : new Date()));
@@ -261,6 +264,13 @@ export function DateField({ value, onChange, placeholder = "Elegí una fecha", r
 
   return (
     <div className="min-w-0">
+      {chip ? (
+        <button ref={trigger} type="button" onClick={() => { setOpen(v => !v); reset(); }} aria-label={ariaLabel}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium whitespace-nowrap">
+          <CalendarDays className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          {value ? format(parseISO(value), "d MMM", { locale: es }).replace(".", "") : placeholder}
+        </button>
+      ) : (
       <button ref={trigger} type="button" onClick={() => { setOpen(v => !v); reset(); }}
         className={`${FIELD} flex items-center gap-2 text-left`}>
         <CalendarDays className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -276,6 +286,7 @@ export function DateField({ value, onChange, placeholder = "Elegí una fecha", r
           </span>
         )}
       </button>
+      )}
       {required && <RequiredMirror value={value} />}
       {open && typeof document !== "undefined" && createPortal(
         <div ref={panel} className="fixed z-[100]"

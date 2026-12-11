@@ -165,7 +165,10 @@ export default function PurchasePage() {
       </div>
 
       <div>
-        <h1 className={SCREEN_TITLE}>Compra en curso</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className={`${SCREEN_TITLE} truncate`}>Compra en curso</h1>
+          <DateField chip ariaLabel="Fecha de la compra" value={date} onChange={v => { setDate(v); touch(); }} required />
+        </div>
         <p className="mt-0.5 text-[15px] leading-snug text-muted-foreground" aria-live="polite">
           {saveState === "saving" ? "Guardando…"
             : saveState === "failed" ? <span className="text-destructive">No se pudo guardar. Fijate la conexión: lo volvemos a intentar.</span>
@@ -174,10 +177,6 @@ export default function PurchasePage() {
         </p>
       </div>
 
-      <div className="max-w-xs">
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Fecha de la compra</p>
-        <DateField value={date} onChange={v => { setDate(v); touch(); }} required />
-      </div>
 
       <MotionList className="space-y-2" data-testid="purchase-lines">
         {items.map(l => {
