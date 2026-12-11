@@ -1014,3 +1014,29 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     if (createdId) await a.patch(`/products/${createdId}`, { is_active: false });
   }
 });
+
+test("primeros pasos: con una venta aparece el próximo paso, y lo descartado no vuelve", async ({ page, request }) => {
+  await page.goto("/dashboard");
+  const token = await tokenOf(page);
+  const a = api(request, token);
+  const day = businessToday();
+  // Responde 204, sin cuerpo: `a.post` lo leería como JSON.
+  const reset = () => request.post(`${API_URL}/challenges/reset`, { headers: { Authorization: `Bearer ${token}` } });
+  await reset();
+  const sale = await a.post("/sales", { sale_date: day, payments: [{ method: "efectivo", amount: 1200 }] });
+  try {
+    await page.reload();
+    const card = page.getByTestId("next-step");
+    await expect(card).toBeVisible();
+    await expect(card.getByText("Tu próximo paso")).toBeVisible();
+    const first = await card.locator("h2").innerText();
+
+    await card.getByRole("button", { name: "No", exact: true }).click();
+    await page.reload();
+    await page.waitForResponse(r => r.url().includes("/challenges/next"));
+    await expect(page.getByRole("heading", { name: first })).toHaveCount(0);
+  } finally {
+    await a.del(`/sales/${sale.id}`);
+    await reset();
+  }
+});

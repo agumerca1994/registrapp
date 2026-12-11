@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     WA_STICKERS_ENABLED: bool = True
     # El WhatsApp único a quien creó la cuenta y no cargó nada (services/activation_nudge.py). Apagador.
     WA_NUDGE_ENABLED: bool = True
+    # El número del bot (sólo dígitos, con código de país), para el link de
+    # "Cargá una venta por WhatsApp" en primeros pasos. Vacío: se copia el ejemplo.
+    WA_BOT_NUMBER: str = ""
+    # Los avisos de primeros pasos (rutinas y desafíos), cada 15 minutos.
+    CHALLENGE_PUSH_ENABLED: bool = True
     WA_AI_MODEL: str = "claude-opus-5-5"
     # Lecturas por hogar por día: el freno de costo si alguien manda 200 fotos.
     WA_AI_DAILY_LIMIT: int = 40

@@ -41,6 +41,9 @@
       WA_AI_ENABLED: ${WA_AI_ENABLED:-true}
       WA_AI_MODEL: ${WA_AI_MODEL:-claude-opus-5-5}
       WA_AI_DAILY_LIMIT: ${WA_AI_DAILY_LIMIT:-40}
+      # Primeros pasos: el número del bot (dígitos) para abrir su chat con un ejemplo, y el apagador de los avisos.
+      WA_BOT_NUMBER: ${WA_BOT_NUMBER:-}
+      CHALLENGE_PUSH_ENABLED: ${CHALLENGE_PUSH_ENABLED:-true}
       APP_DOMAIN: ${APP_DOMAIN:-}
       # Already used by the Traefik labels below; the backend needs it too, to
       # derive the OAuth issuer and the canonical /mcp resource URL.

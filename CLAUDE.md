@@ -511,6 +511,24 @@ En un hogar con más de una persona, Egresos, Ingresos, el resumen de una tarjet
 - **El bot marca igual que la app**: cada camino guarda al `user` del número que escribió, y `tests/test_people.py` lo fija para gasto, ingreso y tarjeta.
 - **Conector**: `get_taxonomy` trae `people`; `list_expenses` y `list_income` aceptan `loaded_by` (nombre) y `group_by="loaded_by"`, y sus filas con `group_by="none"` traen quién la cargó; `get_card_statement` también. Un nombre que no resuelve a una sola persona es un error, no un filtro vacío. Va en `get_card_statement` y no en `_item_dict`, porque ese responde a escrituras y leer `user_id` después de un flush es `MissingGreenlet`.
 
+### Primeros pasos: desafíos y rutinas (`services/challenges.py`, `/challenges`)
+Pedido del usuario (2026-12-11): acompañar los primeros días ofreciendo, de a uno, lo que la persona todavía no hizo. Hay dos clases de paso:
+- **Desafío**: se hace una vez (vincular el WhatsApp, la primera lista de precios…). Está hecho cuando los datos lo dicen, se haya ofrecido o no.
+- **Rutina**: aparece cuando se da su condición, para armar el hábito ("¿Vendiste algo?", el cierre). Cuenta como aprendida la primera vez que, **después de ofrecerla**, pasó lo que pedía, y desde ahí no vuelve.
+
+Reglas que vienen de decisiones del usuario:
+- **Una sola tarjeta** (`components/NextStepCard.tsx`): en Inicio del negocio y, para un empleado, arriba en Ventas. Las rutinas van antes que los desafíos. Botones: el principal, **"Después"** (posterga: 2 h una rutina, 20 h un desafío) y **"No"** (para siempre). Se esconde mientras corre una guía. Lo que se completa después de ofrecerse lo festeja la t.
+- **Todo sale también como aviso al celular**: un trabajo cada 15 minutos (`send_pushes`, apagador `CHALLENGE_PUSH_ENABLED`), con **3 avisos por día como mucho**, una hora entre dos de la misma rutina, un desafío por día (a las 10) y nada pasadas las 22. Por eso el primer desafío es activar los avisos, y la tarjeta los activa en el acto (`enablePush`), sin pasar por Configuración. Un navegador que no puede recibirlos manda `skip=avisos` y el paso se saltea sin postergarse.
+- **El estado guarda sólo lo que los datos no saben** (`challenge_states`: cuándo se ofreció, postergado, descartado, hecho) y `challenge_pushes` cuenta los avisos. "Reiniciar guía" también borra los primeros pasos (`POST /challenges/reset`).
+- **Horario**: fijo de 8 a 20 (no desde las 5, el corte del día: a las 6 ya habría un aviso) hasta tener 40 tickets en 4 semanas; ahí sale de las ventas (`load_hours`: apertura en el 10% más temprano, cierre en el 90%).
+- **Todos los umbrales están en `PARAMS`.**
+- El catálogo es por tipo de cuenta (`_catalogs()`): el del negocio está en `services/business/challenges.py` y **el del hogar está vacío, listo para llenarse**. Cada paso dice para quién es (`STAFF` incluye empleados, `OWNER` no) y desde qué día se ofrece (`min_day`, días desde la primera venta; sin ventas no se ofrece nada, porque está la bienvenida).
+
+Del negocio:
+- **Rutinas**: cierre (ayer quedó sin cierre a primera hora; 3 h sin ventas; terminó el horario con ventas sin cierre), "¿Vendiste algo?" (1 h sin cargar nada), gastos (4 días sin egresos), ajustar el stock (lunes y viernes, con ventas desde el último movimiento a mano) y "¿Vamos de compras?" (10 días vendiendo sin que entre mercadería: `POST /challenges/compras/start` arma "Próxima compra" con lo de reventa más vendido).
+- **Desafíos**, por día: 0) avisos, WhatsApp, una venta por WhatsApp; 1) primer producto, gasto, stock; 3) aviso de mínimo, lista de precios, proveedor, lista de compras, compra con lista; 7) catálogo, cuenta corriente, código o foto, sumar a alguien, asistente de IA. Los de WhatsApp y las rutinas de venta son también para empleados.
+- **Una venta por WhatsApp abre el chat del bot con el ejemplo escrito sólo si está `WA_BOT_NUMBER`** (los dígitos del número del bot); sin él, el botón copia el ejemplo.
+
 ### Alias y directorio de usuarios
 Para compartirle un gasto a alguien hacía falta saber su mail o su teléfono. `users.alias` es el equivalente al alias de una transferencia bancaria: algo corto que se dice en voz alta o se pega en un chat. **Se guarda siempre en minúscula** (`services/user_directory.validate_alias`), así el único y la búsqueda son comparaciones directas — eso esquiva la clase de bug de mayúsculas que ya costó cara acá (`_find_user_by_email` normalizaba y `_link_pending_splits` no, y los invitados con mayúsculas en el mail no se vinculaban nunca). **No se autogenera**: un alias asignado solo es un alias que nadie sabe que tiene, y entonces nunca se dice ni se pega, que era todo el punto; el formulario pre-llena una sugerencia derivada del nombre con `foldText()` y se acepta con un toque. Un alias tomado es **409**, no 400 — para el frontend "inválido" y "ya está en uso" son mensajes distintos y sólo el segundo se arregla probando otro.
 
