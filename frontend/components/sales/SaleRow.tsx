@@ -11,12 +11,15 @@ export const saleTime = (sale: Sale) => format(new Date(sale.created_at + "Z"), 
 /**
  * Una venta del día, con la forma de `LedgerRow`: en una lista de un solo día lo
  * que ordena no es la fecha sino la hora, que va en el mismo lugar y con el mismo gesto.
+ * Arriba cómo se cobró (y a quién, si quedó a cuenta); abajo qué se vendió, si se anotó.
  */
 export function SaleRow({ sale, products, onOpen }: { sale: Sale; products: Product[]; onOpen: () => void }) {
   const { labelOf } = usePaymentMethods();
   const { customers } = useCustomers();
   const who = sale.customer_id ? customers.find(c => c.id === sale.customer_id)?.name : undefined;
   const [hour, minutes] = saleTime(sale).split(":");
+  const paid = [sale.payments.map(p => labelOf(p.method)).join(" + "), who].filter(Boolean).join(" · ");
+  const detail = saleSummary(sale, products);
   return (
     <button type="button" onClick={onOpen} data-testid="sale-row"
       data-no-press className="w-full min-h-[64px] py-2 flex items-center gap-3 md:gap-4 text-left border-b border-border last:border-b-0 active:opacity-60 transition-opacity">
@@ -25,8 +28,8 @@ export function SaleRow({ sale, products, onOpen }: { sale: Sale; products: Prod
         <span aria-hidden="true" className="font-marca text-xs text-muted-foreground">:{minutes}</span>
       </span>
       <span className="flex-1 min-w-0">
-        <span className="block font-semibold text-[15.5px] text-foreground truncate">{saleSummary(sale, products)}</span>
-        <span className="block text-sm text-muted-foreground truncate">{[who, sale.payments.map(p => labelOf(p.method)).join(" + ")].filter(Boolean).join(" · ")}</span>
+        <span className="block font-semibold text-[15.5px] text-foreground truncate">{paid}</span>
+        {detail && <span className="block text-sm text-muted-foreground truncate">{detail}</span>}
       </span>
       <span className="shrink-0 font-medium text-base text-right tabular-nums text-emerald-800">{ledgerAmount(sale.total)}</span>
     </button>

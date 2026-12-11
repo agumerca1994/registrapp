@@ -58,6 +58,23 @@ export function usePriceLists(): { lists: PriceList[]; loaded: boolean; reload: 
   return { lists, loaded, reload: () => setTick(t => t + 1) };
 }
 
+/** ¿Es el primer producto con costo de un negocio sin listas? Entonces el paso
+ *  que sigue es crear la primera: sin ella ese costo no da un precio de venta. */
+export async function needsFirstList(saved: { id: number; cost?: number | string | null }): Promise<boolean> {
+  if (saved.cost === null || saved.cost === undefined || saved.cost === "") return false;
+  try {
+    const [lists, products] = await Promise.all([
+      api.get<PriceList[]>("/price-lists"),
+      api.get<{ id: number; cost: number | string | null }[]>("/products"),
+    ]);
+    return lists.data.length === 0 && !products.data.some(p => p.id !== saved.id && p.cost !== null);
+  } catch {
+    return false;
+  }
+}
+
+export const FIRST_LIST_HREF = "/precios?primera=1";
+
 export async function fetchPrices(listId: number): Promise<Map<number, ProductPrice>> {
   const { data } = await api.get<ProductPrice[]>(`/price-lists/${listId}/prices`);
   return new Map(data.map(p => [p.product_id, p]));

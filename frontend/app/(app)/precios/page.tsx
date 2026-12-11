@@ -54,6 +54,8 @@ export default function PreciosPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Se llegó recién creado el primer producto con costo.
+  const [fromProduct, setFromProduct] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -93,6 +95,12 @@ export default function PreciosPage() {
   };
   useEffect(() => { retry(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useNuevo(() => { if (canEdit) setCreating(true); }, "nueva");
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("primera") || !canEdit) return;
+    setFromProduct(true);
+    setCreating(true);
+    router.replace("/precios");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = lists.filter(l => l.is_active);
   const archived = lists.filter(l => !l.is_active);
@@ -123,9 +131,11 @@ export default function PreciosPage() {
           </button>
         )}
       </div>
-      <p className="px-1 text-[15px] leading-snug text-[#4A4658]">
-        Cada lista es el costo de los productos más un margen; un elaborado con precio de venta propio vale lo mismo en todas.
-      </p>
+      {active.length > 0 && (
+        <p className="px-1 text-[15px] leading-snug text-[#4A4658]">
+          Creá tus listas de precios con márgenes de ganancia que se aplican sobre el costo del producto. Además, compartí fácilmente el catálogo de productos de cada lista de precios.
+        </p>
+      )}
 
       {canEdit && !loading && !loadError && (
         <div className="space-y-2">
@@ -141,7 +151,9 @@ export default function PreciosPage() {
             </button>
           )}
           <button type="button" onClick={() => setUpdating(true)}
-            className="w-full h-12 inline-flex items-center justify-center gap-2 rounded-full bg-ink text-background font-semibold text-[15px] active:scale-[0.98] transition-transform duration-100">
+            className={`w-full h-12 inline-flex items-center justify-center gap-2 rounded-full font-semibold text-[15px] active:scale-[0.98] transition-transform duration-100 ${
+              // Sin listas, la acción principal es crear la primera.
+              active.length === 0 && !loading ? "bg-card border border-border text-foreground" : "bg-ink text-background"}`}>
             <TrendingUp className="w-4 h-4" /> Actualizar precios
           </button>
           {last && (
@@ -164,7 +176,23 @@ export default function PreciosPage() {
       ) : loadError ? (
         <LoadError message="No se pudieron cargar las listas de precios." onRetry={retry} />
       ) : (
-        <MotionList className="px-2" data-tour="price-lists">{active.map(row)}</MotionList>
+        <MotionList className="px-2" data-tour="price-lists">
+          {active.map(row)}
+          {active.length === 0 && (
+            <div key="vacio" className="rounded-[26px] border border-border bg-card p-4">
+              <h2 className="text-[17px] font-semibold">Todavía no tenés listas de precios</h2>
+              <p className="mt-1 text-[15px] leading-snug text-muted-foreground">
+                Una lista es el costo más un margen: de ahí sale el precio de venta.
+              </p>
+              {canEdit && (
+                <button onClick={() => setCreating(true)}
+                  className="mt-3 h-11 w-full rounded-full bg-ink text-background text-[15.5px] font-semibold">
+                  Crear mi primera lista
+                </button>
+              )}
+            </div>
+          )}
+        </MotionList>
       )}
 
       {canEdit && archived.length > 0 && (
@@ -195,9 +223,11 @@ export default function PreciosPage() {
           }} />
       )}
       {creating && (
-        <PriceListForm onClose={() => setCreating(false)}
+        <PriceListForm first={!loading && !loadError && lists.length === 0 || fromProduct && active.length === 0}
+          onClose={() => { setCreating(false); setFromProduct(false); }}
           onSaved={async l => {
             setCreating(false);
+            setFromProduct(false);
             reaccionar("guardado", `Lista ${l.name} creada`);
             await load();
           }} />

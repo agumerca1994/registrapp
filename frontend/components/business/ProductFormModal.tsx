@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown, ScanBarcode } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
@@ -14,7 +15,7 @@ import { BarcodeScanner } from "@/components/business/BarcodeScanner";
 import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
 import { GLASS_MENU } from "@/components/business/ui";
 import { usePhotoUrl } from "@/lib/product-photo";
-import { fetchPrices, listPrice, usePriceLists } from "@/lib/price-lists";
+import { fetchPrices, FIRST_LIST_HREF, listPrice, needsFirstList, usePriceLists } from "@/lib/price-lists";
 import type { Product } from "@/lib/sales";
 
 type Kind = Product["kind"];
@@ -41,8 +42,12 @@ export const UNIT_LABELS: Record<Unit, string> = { unidad: "Unidad", porcion: "P
  * La foto va al lado del nombre y se sube después de guardar el producto: si
  * falla, el producto ya existe y reintentar lo edita, no lo crea de nuevo.
  */
-export function ProductFormModal({ product, initialBarcode, takenCodes = [], onSaved, onClose }: {
+export function ProductFormModal({ product, stayHere, initialName, initialBarcode, takenCodes = [], onSaved, onClose }: {
   product?: Product;
+  /** Quien lo abre sigue con otro paso, y él lleva a la primera lista. */
+  stayHere?: boolean;
+  /** Lo que ya se sabe de un producto nuevo: lo vendido anotado a mano. */
+  initialName?: string;
   /** Los códigos que ya tienen otros productos: uno generado no los repite. */
   takenCodes?: string[];
   /** Un código recién escaneado que no era de ningún producto. */
@@ -51,10 +56,16 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
   onClose: () => void;
 }) {
   const editing = !!product;
-  const [name, setName] = useState(product?.name ?? "");
+  const router = useRouter();
+  const [name, setName] = useState(product?.name ?? initialName ?? "");
   // Lo que trae código de barras casi siempre se compra hecho.
   const [kind, setKind] = useState<Kind>(product?.kind ?? (initialBarcode ? "reventa" : "elaborado"));
   const [barcode, setBarcode] = useState(product?.barcode ?? initialBarcode ?? "");
+  // Sólo al editar: al crear se pregunta con el primer ajuste.
+  const [min, setMin] = useState(
+    product && product.min_stock !== null && product.min_stock !== ""
+      ? Number(product.min_stock).toLocaleString("es-AR", { maximumFractionDigits: 3 }) : "",
+  );
   const [scanning, setScanning] = useState(false);
   const [unit, setUnit] = useState<Unit>(product?.unit ?? "unidad");
   // Un elaborado nuevo arranca con precio de venta: es lo que casi siempre se sabe.
@@ -94,6 +105,8 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
       pricing: byPrice ? "precio" : "costo",
       ...(byPrice ? { price: amount } : { cost: amount }),
       barcode: cleanCode(barcode) || null,
+      // Vacío saca el aviso.
+      ...(editing ? { min_stock: min.trim() ? parseAmount(min) : null } : {}),
     };
     let data: Product;
     try {
@@ -116,6 +129,8 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
       }
     }
     await onSaved(data);
+    // Escaneando para cargar stock no se corta el camino.
+    if (!editing && !patch && !initialBarcode && !stayHere && await needsFirstList(data)) router.push(FIRST_LIST_HREF);
   };
 
   return (
@@ -132,7 +147,7 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
               <PhotoPicker url={photoUrl} onChange={setPhoto} />
               <div data-tour="product-name" className="min-w-0 flex-1">
                 <FieldLabel>Nombre</FieldLabel>
-                <input className={FIELD} autoFocus={!editing} required maxLength={120} aria-label="Nombre"
+                <input className={FIELD} autoFocus={!editing && !initialName} required maxLength={120} aria-label="Nombre"
                   placeholder={kind === "elaborado" ? "Empanada de carne" : "Coca-Cola 1,5 L"}
                   value={name} onChange={e => setName(e.target.value)} />
               </div>
@@ -183,7 +198,7 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
               <div className="relative">
                 <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código"
                   autoCapitalize="off" autoCorrect="off" spellCheck={false}
-                  placeholder="El del envase, o generá uno"
+                  placeholder="El del envase, o generá uno" inputMode="numeric"
                   value={barcode} onChange={e => setBarcode(e.target.value)} />
                 <button type="button" onClick={() => setScanning(true)} aria-label="Escanear el código"
                   className="absolute right-1 top-1/2 -translate-y-1/2 mt-0.5 w-11 h-11 rounded-full text-[#3B2FB3] flex items-center justify-center active:bg-ink/[0.06]">
@@ -191,6 +206,16 @@ export function ProductFormModal({ product, initialBarcode, takenCodes = [], onS
                 </button>
               </div>
             </div>
+            {editing && (
+              <div>
+                <FieldLabel hint="(opcional)">{unit === "kg" ? "Avisame cuando queden (kg)" : "Avisame cuando queden"}</FieldLabel>
+                <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={FIELD} aria-label="Avisame cuando queden"
+                  placeholder="Sin aviso" value={min} onChange={e => setMin(e.target.value)} />
+                {!product!.track_stock && min.trim() !== "" && (
+                  <p className="mt-1 px-1.5 text-sm text-muted-foreground">El aviso empieza cuando cargues cuánto hay.</p>
+                )}
+              </div>
+            )}
             {editing && (
               <button type="button" disabled={saving} onClick={() => save({ is_active: !product!.is_active })}
                 className="min-h-[44px] px-1.5 font-semibold text-[15px] text-muted-foreground disabled:opacity-50">
@@ -237,9 +262,9 @@ function ListPreview({ value, byPrice, productId }: { value: number | null; byPr
     return () => { alive = false; };
   }, [productId, listKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (lists.length === 0) return undefined;  // sin listas no hay nada que ver
   if (byPrice && fixed.size === 0) return <p className="mt-1 text-sm text-muted-foreground">El mismo en todas tus listas de precios.</p>;
   if (!fixed.size && (value === null || !(value > 0))) return undefined;
-  if (lists.length === 0) return undefined;
   const money = (n: number) => formatARS(n).replace(/,00$/, "");
   const ok = value !== null && value > 0;
   return (

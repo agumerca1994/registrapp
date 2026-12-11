@@ -40,7 +40,7 @@ export const homeIntroSteps = ({ hasStock }: { hasStock: boolean }): Step[] => [
 
 export const salesIntroSteps = ({ hasTickets }: { hasTickets: boolean }): Step[] => [
   step("sales-day", "El día", "Con las flechas vas a otro día, por si te faltó cargar algo."),
-  step("sales-close", "El cierre", "Al terminar, contá la caja. Se precarga con las ventas de cada medio y el día pasa a sumar lo contado."),
+  step("sales-close", "El cierre", "Cerrá el día contando cuánto hay en la caja. Se precarga con las ventas de cada medio y el día pasa a sumar lo contado."),
   ...(hasTickets ? [step("sales-list", "Las ventas del día", "Tocá una para ver el detalle, corregirla o eliminarla.")] : []),
   addStep("sales-add", "Nueva venta", "Con el + cargás una venta: primero los productos, después cómo se cobró."),
 ];
@@ -49,12 +49,12 @@ export const saleFormSteps = ({ hasProducts }: { hasProducts: boolean }): Step[]
   step("sale-total", "Lo que cobraste", hasProducts
     ? "Se llena solo con los productos. Si hiciste un descuento o redondeaste, escribilo: lo cobrado es lo que cuenta."
     : "Poné el total. Cuando cargues productos, los vas a poder vender con un toque."),
-  ...(hasProducts ? [step("sale-products", "Los productos", "Tocá lo que vendiste para sumarlo. Están los 6 que más vendés; los demás, con la lupa. Si no es un producto, usá Otra cosa.")] : []),
+  ...(hasProducts ? [step("sale-products", "Los productos", "Tocá lo que vendiste para sumarlo. Están los 6 que más vendés; los demás, con la lupa. Si no está, usá Anotar qué vendiste.")] : []),
   step("sale-save", "Cobrar", "Te pregunta cómo te pagaron y suma la venta al día. Si fueron dos medios, tocá Dividir el pago. Los medios se eligen en Configuración."),
 ];
 
 export const closeFormSteps = ({ hasUnits }: { hasUnits: boolean }): Step[] => [
-  step("close-counted", "Lo que contaste", "Lo que hay en cada medio de pago. Abajo te dice si hay plata sin ticket o si falta."),
+  step("close-counted", "Lo que contaste", "Lo que hay en cada medio de pago. Si contaste menos de lo vendido, te dice cuánto falta."),
   ...(hasUnits ? [step("close-units", "Las unidades", "Lo que salió en el día, para el stock. Lo que ya restaron las ventas no se resta dos veces.")] : []),
   step("close-save", "Cerrar el día", "El total del día pasa a ser lo contado. Después lo podés editar."),
 ];

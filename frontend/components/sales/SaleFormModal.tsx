@@ -100,8 +100,8 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
     if (!map) return p.sale_price;
     return !entry || entry.source === "afuera" ? undefined : entry.price;
   };
-  // Cambiar la lista vuelve a poner el precio de cada producto de la venta
-  // (el total, si se tocó a mano, queda como está).
+  // Cambiar la lista vuelve a poner el precio de cada producto de la venta,
+  // y el total es la nueva suma.
   const chooseList = async (id: number) => {
     const other = defaultList !== null && id !== defaultList.id;
     let map: Map<number, ProductPrice> | null = null;
@@ -183,6 +183,16 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
 
   const total = chargedTotal(draft);
   const fromLines = linesTotal(draft);
+  // Apenas lo vendido tiene precio, el total deja de escribirse: es la suma, y
+  // pisa lo que se hubiera anotado. Una venta guardada con otro total (un
+  // descuento) lo conserva hasta que se cambie algo de lo vendido.
+  const previousSum = useRef(fromLines);
+  useEffect(() => {
+    if (fromLines === previousSum.current) return;
+    previousSum.current = fromLines;
+    if (fromLines > 0) setDraft(d => ({ ...d, total: "", totalTouched: false }));
+  }, [fromLines]);
+  const summed = fromLines > 0 && !draft.totalTouched;
   // Lo que la lista elegida deja afuera no se ofrece.
   const active = useMemo(
     () => products.filter(p => p.is_active && (!usingOther || !listPrices || priceOf(p) !== undefined)),
@@ -257,10 +267,13 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
               <div data-tour="sale-total" className="min-w-0 flex-1">
                 <AmountField label="Total cobrado" currency="ARS"
                   value={draft.totalTouched ? draft.total : (fromLines ? fromLines.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "")}
+                  readOnly={summed}
                   onChange={e => set({ total: e.target.value, totalTouched: e.target.value.trim() !== "" })}
-                  footer={draft.totalTouched && fromLines > 0 && Math.round(fromLines * 100) !== Math.round(total * 100)
-                    ? <p className="mt-1 text-sm text-[#4A4658]">Los productos suman {formatARS(fromLines)}.</p>
-                    : undefined} />
+                  footer={summed
+                    ? <p className="mt-1 text-sm text-[#4A4658]">La suma de lo que vendiste.</p>
+                    : draft.totalTouched && fromLines > 0 && Math.round(fromLines * 100) !== Math.round(total * 100)
+                      ? <p className="mt-1 text-sm text-[#4A4658]">Los productos suman {formatARS(fromLines)}.</p>
+                      : undefined} />
               </div>
               {scannable && (
                 <button type="button" onClick={() => setScanning(true)} data-tour="sale-scan"
@@ -328,11 +341,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                 })}
                 </ScrollRow>
               </div>
-            ) : (
-              <p className="px-1.5 text-sm leading-snug text-[#4A4658]">
-                Cargá tus productos en Productos para venderlos con un toque. Mientras tanto, poné el total cobrado.
-              </p>
-            )}
+            ) : null}
 
             {draft.lines.length > 0 && (
               <div className="rounded-[22px] bg-white/70 border border-white/80 px-3.5 divide-y divide-ink/[0.08]">
@@ -365,7 +374,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                     </div>
                   );
                   if (!product) {
-                    // Otra cosa: qué y cuánto, los dos como campos de verdad. El
+                    // Lo que no es un producto: qué y cuánto, los dos como campos de verdad. El
                     // precio subrayado de un producto acá no se encontraba.
                     return (
                       <div key={l.key} className="py-2.5 space-y-2" data-testid="sale-line">
@@ -375,7 +384,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                           <label className="relative min-w-0 flex-1">
                             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
                             <input type="text" inputMode="decimal" pattern="[0-9.,]*" className={`${FIELD} !mt-0 !pl-7 tabular-nums`}
-                              placeholder="Precio" aria-label="Precio unitario"
+                              placeholder="Monto" aria-label="Monto unitario"
                               value={l.unit_price} onChange={e => updateLine(l.key, { unit_price: e.target.value })} />
                           </label>
                           {qtyControls}
@@ -391,7 +400,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
                           $
                           <input type="text" inputMode="decimal" pattern="[0-9.,]*"
                             className="w-24 tabular-nums bg-transparent text-muted-foreground border-b border-ink/15 outline-none focus:border-primary"
-                            placeholder="Precio" aria-label="Precio unitario"
+                            placeholder="Monto" aria-label="Monto unitario"
                             value={l.unit_price} onChange={e => updateLine(l.key, { unit_price: e.target.value })} />
                           {byKg && <span>el kilo</span>}
                         </label>
@@ -406,7 +415,7 @@ export default function SaleFormModal({ sale, initial, saleDate, products, onSav
             <button type="button"
               onClick={() => set({ lines: [...draft.lines, { key: newLineKey(), product_id: null, description: "", qty: 1, unit_price: "" }] })}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-1.5 text-[15px] font-semibold text-[#3B2FB3]">
-              <Plus className="w-4 h-4" /> Otra cosa
+              <Plus className="w-4 h-4" /> Anotar qué vendiste
             </button>
           </div>
 

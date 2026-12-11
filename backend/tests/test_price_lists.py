@@ -16,12 +16,21 @@ def test_compute_price_rounds_up_to_the_multiple():
     assert pl_svc.compute_price(None, D(60), 50) is None
 
 
-async def test_default_general_list_sells_at_cost(db):
-    empanada = await products.create_product(db, 1, name="Empanada", cost=D(1000))
-    lists = await pl_svc.list_lists(db, 1)
-    assert [(l.name, l.is_default) for l in lists] == [("General", True)]
-    await pl_svc.attach_prices(db, 1, [empanada])
-    assert empanada.sale_price == D("1000.00")
+async def test_no_lists_until_one_is_created(db):
+    coca = await products.create_product(db, 1, name="Coca", kind="reventa", cost=D(1000))
+    assert await pl_svc.list_lists(db, 1) == []
+    await pl_svc.attach_prices(db, 1, [coca])
+    assert coca.sale_price is None  # el costo no es un precio de venta
+    # La primera queda como predeterminada aunque no se diga.
+    mostrador = await pl_svc.create_list(db, 1, name="Mostrador", markup_pct=D(50))
+    assert mostrador.is_default
+    await pl_svc.attach_prices(db, 1, [coca])
+    assert coca.sale_price == D("1500.00")
+    # Siendo la única, se puede archivar; al restaurarla vuelve a ser la predeterminada.
+    await pl_svc.update_list(db, mostrador, {"is_active": False})
+    assert await pl_svc.get_default(db, 1) is None
+    await pl_svc.update_list(db, mostrador, {"is_active": True})
+    assert mostrador.is_default
 
 
 async def test_lists_overrides_and_exclusions(db):
@@ -43,8 +52,7 @@ async def test_lists_overrides_and_exclusions(db):
     assert (await pl_svc.prices_for(db, 1, [tarta], mayorista))[tarta.id] == D("6500.00")
 
     # Una sola predeterminada, y la predeterminada no se archiva.
-    general = next(l for l in await pl_svc.list_lists(db, 1) if l.name == "General")
-    assert minorista.is_default and not general.is_default
+    assert minorista.is_default and not mayorista.is_default
     with pytest.raises(HTTPException) as e:
         await pl_svc.update_list(db, minorista, {"is_active": False})
     assert e.value.status_code == 409

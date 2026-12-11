@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import { ArrowRight, CalendarDays, ChefHat, Contact, NotebookPen } from "lucide-react";
+import { ArrowRight, CalendarDays, NotebookPen, Package, Tag } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
@@ -28,6 +28,8 @@ import { SaleRow } from "@/components/sales/SaleRow";
 import { SaleSheet } from "@/components/sales/SaleSheet";
 import SaleFormModal from "@/components/sales/SaleFormModal";
 import { useReaccion } from "@/components/brand/ToodReaccion";
+import { BusinessWelcome } from "@/components/business/BusinessWelcome";
+import { ProductSuggestion } from "@/components/business/ProductSuggestion";
 
 interface CategoryRow {
   category_name: string; color: string | null;
@@ -55,6 +57,8 @@ interface BusinessSummary {
   receivables?: number | string;
   receivables_overdue?: number | string;
   overdue_customers?: number;
+  /** ¿Cargó alguna venta alguna vez? Sin ninguna, Inicio da la bienvenida. */
+  has_sales?: boolean;
 }
 
 // El color dice qué es cada uno, no quién: proveedores y empleados se leen de
@@ -73,10 +77,10 @@ const signedARS = (n: number) => (n < 0 ? `−${formatARS(-n)}` : formatARS(n));
 
 function Shortcuts() {
   const items = [
-    { href: "/productos?produccion=1", label: "Producción", icon: ChefHat },
-    { href: "/proveedores", label: "Proveedores", icon: Contact },
+    { href: "/productos", label: "Productos", icon: Package },
     { href: "/cuentas", label: "Cuentas", icon: NotebookPen },
     { href: "/calendario", label: "Calendario", icon: CalendarDays },
+    { href: "/precios", label: "Precios", icon: Tag },
   ];
   return (
     <nav aria-label="Accesos rápidos" data-tour="home-shortcuts" className="mt-5 grid grid-cols-4 gap-1.5">
@@ -286,9 +290,12 @@ export default function BusinessHome() {
       .then(({ data }) => { setDay(data); setDayState("ok"); })
       .catch(() => setDayState("failed"));
   };
+  const loadProducts = () => {
+    api.get<Product[]>("/products").then(({ data }) => setProducts(data)).catch(() => setProducts([]));
+  };
   useEffect(() => {
     loadDay();
-    api.get<Product[]>("/products").then(({ data }) => setProducts(data)).catch(() => setProducts([]));
+    loadProducts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -311,6 +318,15 @@ export default function BusinessHome() {
   const steps = useMemo(() => homeIntroSteps({ hasStock }), [hasStock]);
   // Una pantalla vacía no lleva guía: queda para cuando haya algo que mostrar.
   const tourReady = !!data && !!day && (dayHasAny || !emptyMonth);
+
+  // Un negocio recién creado: una pregunta y nada más. Un mes nuevo de un negocio
+  // que ya vendió, o uno que sólo cargó gastos, sigue mostrando su Inicio de siempre.
+  if (data && data.has_sales === false && emptyMonth && day && !dayHasAny && year === now.getFullYear() && month === now.getMonth() + 1) {
+    return (
+      <BusinessWelcome tenantName={appUser?.tenant_name || "Tu negocio"} today={today} products={products}
+        onChanged={() => { loadDay(); setMonthTry(n => n + 1); }} />
+    );
+  }
 
   return (
     <div className="space-y-4 md:space-y-6 md:pb-16">
@@ -357,6 +373,7 @@ export default function BusinessHome() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
         <div className="space-y-4 min-w-0">
           <ToResolve day={day} alerts={alerts} data={data ?? null} />
+          <ProductSuggestion products={products} refresh={day} onSaved={() => { loadProducts(); loadDay(); }} />
           {day && <TodaySales day={day} products={products} onChanged={() => { loadDay(); setMonthTry(n => n + 1); }} />}
         </div>
 

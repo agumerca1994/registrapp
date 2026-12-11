@@ -3,7 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
-from app.schemas.business import PriceHistoryOut, ProductCreate, ProductOut, ProductUpdate
+from app.schemas.business import PriceHistoryOut, ProductCreate, ProductOut, ProductSuggestionOut, ProductUpdate
+from app.services.business.product_suggestions import product_suggestions
 from app.services.business import price_lists, price_updates, product_photos, products as products_service
 
 # El catálogo lo ve cualquiera del negocio (hace falta para cargar una venta);
@@ -19,6 +20,16 @@ async def list_products(
 ):
     products = await products_service.list_products(db, actor.user.tenant_id, include_inactive=include_inactive)
     return await price_lists.attach_prices(db, actor.user.tenant_id, products)
+
+
+@router.get("/suggestions", response_model=list[ProductSuggestionOut])
+async def list_suggestions(
+    actor: Actor = Depends(get_owner_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lo vendido anotado a mano que se puede agregar como producto."""
+    found = await product_suggestions(db, actor.user.tenant_id)
+    return [ProductSuggestionOut(name=name, sale_id=sale_id) for name, sale_id in found]
 
 
 @router.post("", response_model=ProductOut, status_code=status.HTTP_201_CREATED)

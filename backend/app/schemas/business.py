@@ -43,6 +43,11 @@ ProductUnit = Literal["unidad", "porcion", "kg"]
 ProductPricing = Literal["costo", "precio"]
 
 
+class ProductSuggestionOut(BaseModel):
+    name: str
+    sale_id: int
+
+
 class ProductCreate(BaseModel):
     name: str
     kind: ProductKind = "elaborado"

@@ -37,7 +37,7 @@ test("registrar un gasto y deshacerlo", async ({ page }) => {
     // siguientes la reusan.
     await empty.click();
     await page.getByPlaceholder("Supermercado").fill("Varios");
-    await page.getByRole("button", { name: "Crear", exact: true }).click();
+    await page.getByRole("button", { name: "Crear categoría" }).click();
   }
   await expect(chips).toBeVisible();
   await expect(page.getByRole("button", { name: "Ver todas" })).toBeVisible();

@@ -65,17 +65,19 @@ export const FORM_SHEET_FORM = "flex-1 min-h-0 flex flex-col";
 export const FORM_SHEET_BODY = "flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 pb-3 space-y-3";
 
 /** Guardar queda siempre a la vista, por largo que sea el formulario. */
-export function FormSheetActions({ onCancel, saving, disabled, label, ...rest }: {
+export function FormSheetActions({ onCancel, saving, disabled, label, cancelLabel = "Cancelar", ...rest }: {
   onCancel: () => void;
   saving: boolean;
   disabled?: boolean;
   label: string;
+  /** En un paso opcional, "Ahora no". */
+  cancelLabel?: string;
 } & React.HTMLAttributes<HTMLButtonElement>) {
   return (
     <div className="shrink-0 flex items-center gap-2 px-3.5 pt-2.5 pb-3.5 border-t border-ink/[0.08]">
       <button type="button" onClick={onCancel}
         className="h-[52px] px-4 rounded-full font-semibold text-[15px] text-foreground active:scale-[0.98] transition-transform duration-100">
-        Cancelar
+        {cancelLabel}
       </button>
       <button type="submit" disabled={saving || disabled} {...rest}
         className="flex-1 h-[52px] rounded-full bg-ink text-background font-semibold text-[15.5px] disabled:opacity-50 active:scale-[0.98] transition-transform duration-100">

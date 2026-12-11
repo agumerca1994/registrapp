@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { Plus, ScanBarcode, Search, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FIRST_LIST_HREF, needsFirstList } from "@/lib/price-lists";
 import api from "@/lib/api";
 import { cleanCode, generateEan13 } from "@/lib/barcode";
 import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
@@ -40,6 +42,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
   const active = useMemo(() => products.filter(p => p.is_active), [products]);
   const [selected, setSelected] = useState<Product | null>(() => active.find(p => p.id === productId) ?? null);
   const [query, setQuery] = useState("");
+  const router = useRouter();
   const [creating, setCreating] = useState(!!initialCode && canCreate);
   const [newKind, setNewKind] = useState<Kind>(initialCode ? "reventa" : "elaborado");
   const [newUnit, setNewUnit] = useState<Product["unit"]>("unidad");
@@ -129,6 +132,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
         : product!.kind === "elaborado" ? "Producción cargada" : "Ingreso cargado")
         + (photoFailed ? ". La foto no se pudo subir: ponela desde Editar" : "");
       await onSaved({ product: product!, text, created });
+      if (created && !initialCode && await needsFirstList(product!)) router.push(FIRST_LIST_HREF);
     } catch (err) {
       // Si el producto se creó y lo que falló fue el stock, queda elegido:
       // reintentar no lo crea dos veces.
@@ -248,7 +252,7 @@ export function StockInForm({ products, levels, productId, initialCode, canCreat
                   <div>
                     <FieldLabel hint="(opcional)">Código</FieldLabel>
                     <div className="relative">
-                      <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código del producto"
+                      <input className={`${FIELD} pr-12`} maxLength={64} aria-label="Código del producto" inputMode="numeric"
                         autoCapitalize="off" autoCorrect="off" spellCheck={false}
                         value={newCode} onChange={e => setNewCode(e.target.value)} />
                       <button type="button" onClick={() => setScanning(true)} aria-label="Escanear o generar el código"

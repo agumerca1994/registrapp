@@ -164,3 +164,34 @@ async def test_analytics_follow_the_close_rule(db):
     top = await analytics.top_products(db, 1, start, end)
     assert top[0].name == "Empanada" and top[0].qty == Decimal(9)
     assert top[0].revenue == Decimal("13500")
+
+
+async def test_has_sales_says_if_the_business_ever_sold(db):
+    """Sin ninguna venta, Inicio da la bienvenida; un mes vacío con historia, no."""
+    assert (await analytics.business_summary(db, 1, 2026, 11)).has_sales is False
+    await ticket(db, efectivo="6500")  # octubre
+    summary = await analytics.business_summary(db, 1, 2026, 11)
+    assert summary.sales_total == 0 and summary.has_sales is True
+
+
+async def test_suggests_creating_what_was_sold_by_hand(db):
+    """Lo anotado a mano se ofrece como producto; lo que ya existe, no."""
+    from app.schemas.business import SaleLineIn
+    from app.services.business.product_suggestions import product_suggestions
+
+    await products.create_product(db, 1, name="Coca Cola")
+    await products.create_product(db, 1, name="Pancho")
+
+    async def sell(description):
+        await ticket(db, lines=[SaleLineIn(description=description, qty=Decimal(1), unit_price=Decimal("900"))],
+                     efectivo="900")
+
+    for description in ("3 empanadas", "coca colas", "pan"):
+        await sell(description)
+    found = await product_suggestions(db, 1)
+    # Tener "Pancho" no hace que "Pan" ya exista.
+    assert [name for name, _ in found] == ["Pan", "Empanadas"]
+    # Venderlo de nuevo trae la venta nueva: así vuelve a preguntar.
+    await sell("pan")
+    again = await product_suggestions(db, 1)
+    assert again[0][0] == "Pan" and again[0][1] > found[0][1]

@@ -48,6 +48,6 @@ test("con el flag apagado, /tarjetas no ofrece \"Subir resumen\"", async ({ page
 test("con el flag apagado, /tarjetas/resumenes no ofrece la subida", async ({ page }) => {
   test.skip(RECONCILE_ON, "flag prendido: lo cubren los tests de arriba");
   await page.goto("/tarjetas/resumenes");
-  await expect(page.getByText("Esta función no está disponible.")).toBeVisible();
+  await expect(page.getByText("Subir resumen no está disponible por ahora.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Subir resumen" })).toHaveCount(0);
 });
