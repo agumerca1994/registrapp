@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.25.0",
+    date: "2026-12-11",
+    notes: [
+      "Finalizar una compra es más simple: ves el total (el detalle se abre si querés), elegís el proveedor, cómo pagaste con botones grandes y, al final, qué pasa con la lista.",
+      "Podés anotar los datos del comprobante: tipo de factura, punto de venta y número. Es opcional y queda en el gasto.",
+      "Si no actualizás los costos al finalizar, Productos te los propone para revisarlos después.",
+    ],
+  },
+  {
     version: "1.24.0",
     date: "2026-12-11",
     notes: [
