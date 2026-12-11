@@ -24,12 +24,13 @@ from app.models.wa_message import WaMessage
 from app.models.auth_link_token import AuthLinkToken
 from app.models.wa_signup_intent import WaSignupIntent
 from app.models.bot_case import BotCase
+from app.models.challenge import ChallengePush, ChallengeState
 from app.models.reconciliation import (
     CaptureEvent, CaptureRule, ReconciliationAction, ReconciliationSession,
 )
 
 __all__ = [
-    "Tenant", "User",
+    "Tenant", "User", "ChallengeState", "ChallengePush",
     "IncomeSource", "IncomeEntry", "IncomeSourceField", "IncomeEntryItem",
     "ExpenseCategory", "ExpenseEntry",
     "MacroVariable", "MortgageRecord", "SavingsGoal", "SavingsContribution", "Investment", "InvestmentMovement",

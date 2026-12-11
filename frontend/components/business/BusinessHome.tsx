@@ -31,6 +31,7 @@ import { useReaccion } from "@/components/brand/ToodReaccion";
 import { BusinessWelcome } from "@/components/business/BusinessWelcome";
 import { PurchaseAddSheet } from "./PurchaseAddSheet";
 import { ProductSuggestion } from "@/components/business/ProductSuggestion";
+import { NextStepCard } from "@/components/NextStepCard";
 
 interface CategoryRow {
   category_name: string; color: string | null;
@@ -399,6 +400,7 @@ export default function BusinessHome() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
         <div className="space-y-4 min-w-0">
+          <NextStepCard />
           <ToResolve day={day} alerts={alerts} data={data ?? null}
             onReorder={id => setReorder(products.find(p => p.id === id) ?? null)} />
           <ProductSuggestion products={products} refresh={day} onSaved={() => { loadProducts(); loadDay(); }} />

@@ -18,6 +18,7 @@ import { MotionList } from "@/components/ui/motion-list";
 import { salesIntroSteps } from "@/components/business/tours";
 import { BlockFigure, EmptyState, LoadError, SECTION_TITLE } from "@/components/business/ui";
 import { BLOCK, GLASS } from "@/components/ui/glass";
+import { NextStepCard } from "@/components/NextStepCard";
 import { ClosePanel } from "@/components/sales/ClosePanel";
 import { DayPill } from "@/components/sales/DayPill";
 import { SaleRow } from "@/components/sales/SaleRow";
@@ -198,6 +199,9 @@ export default function VentasPage() {
           </div>
         ) : null}
       </section>
+
+      {/* Un empleado no tiene Inicio: sus primeros pasos (las rutinas de venta y el WhatsApp) van acá. */}
+      {employee && <NextStepCard />}
 
       <ProductSuggestion products={products} refresh={summary} onSaved={() => { loadProducts(); load().catch(() => {}); }} />
 

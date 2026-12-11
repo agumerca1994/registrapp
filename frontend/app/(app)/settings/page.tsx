@@ -24,6 +24,7 @@ import { MotionList } from "@/components/ui/motion-list";
 import { IosShortcutSection } from "@/components/IosShortcutSection";
 import { features } from "@/lib/features";
 import { resetAllTours } from "@/components/ProductTour";
+import { resetSteps } from "@/lib/challenges";
 import { BUSINESS_TOUR_IDS } from "@/components/business/tours";
 import { isBusiness, isEmployee, roleLabel, terms } from "@/lib/account";
 import { WHATS_NEW_KEY } from "@/components/WhatsNewCarousel";
@@ -442,11 +443,13 @@ export default function SettingsPage() {
 
         <SettingsGroup title="Preferencias">
           {!business && <CurrencySettingsSection />}
-          <SettingsRow icon={BookOpen} title="Reiniciar guía" hint="Vuelven las explicaciones y las novedades"
-            onClick={() => {
+          <SettingsRow icon={BookOpen} title="Reiniciar guía" hint="Vuelven las explicaciones, las novedades y los primeros pasos"
+            onClick={async () => {
               resetAllTours(APP_TOUR_IDS);
               // Las novedades también vuelven a verse.
               try { localStorage.removeItem(WHATS_NEW_KEY); } catch { /* storage bloqueado */ }
+              // Y los primeros pasos que se postergaron o se descartaron.
+              try { await resetSteps(); } catch { /* la guía vuelve igual */ }
               window.location.href = "/dashboard";
             }} />
         </SettingsGroup>
