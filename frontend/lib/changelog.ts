@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.24.0",
+    date: "2026-12-11",
+    notes: [
+      "Compras: los productos que ya tenés llevan el chip \"Suma al stock\". Lo que anotaste a mano entra al stock si marcás \"Agregar al stock de ventas\": al finalizar se crea como producto de reventa con lo que pagaste como costo.",
+      "Una compra en curso se ve con un chip en el listado de listas y dentro de la lista.",
+    ],
+  },
+  {
     version: "1.23.2",
     date: "2026-12-11",
     notes: [
