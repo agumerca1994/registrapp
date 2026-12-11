@@ -1,6 +1,6 @@
 {
   "name": "registrapp-frontend",
-  "version": "1.25.6",
+  "version": "1.25.7",
   "private": true,
   "scripts": {
     "predev": "node scripts/copy-zxing-wasm.mjs",
