@@ -932,7 +932,7 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await expect(page.getByTestId("purchase-total")).toContainText("18.982");
     await expect(page.getByTestId("purchase-line").last().getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
 
-    // 3. Finalizar: proveedor nuevo, transferencia, la lista queda vacía.
+    // 3. Finalizar: proveedor nuevo, transferencia, la lista se mantiene.
     await page.getByRole("button", { name: "Finalizar compra" }).click();
     await expect(page.getByTestId("purchase-finish-total")).toContainText("18.982");
     // El detalle está cerrado: sólo el total, y se abre si se quiere.
@@ -961,7 +961,8 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await page.getByRole("switch", { name: "Actualizar el costo" }).click();
     await page.getByRole("button", { name: "Elegir cómo pagaste" }).click();
     await page.getByTestId("purchase-methods").getByRole("button", { name: "Transferencia" }).click();
-    await page.getByTestId("purchase-list-actions").getByRole("button", { name: /Vaciarla/ }).click();
+    await expect(page.getByRole("dialog", { name: "¿Vas a volver a comprar con esta lista?" })).toBeVisible();
+    await page.getByTestId("purchase-list-actions").getByRole("button", { name: /Sí, mantenerla/ }).click();
     await expect(page).toHaveURL(new RegExp(`/compras/${list.id}$`));
     await expect(page.getByRole("button", { name: "Iniciar compra" })).toBeVisible();
 
@@ -988,7 +989,7 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     expect(products.some(p => p.name === "Bolsas")).toBe(false);
     const lists: { id: number; items: unknown[]; open_purchase_id: number | null }[] = await a.get("/purchase-lists");
     const after = lists.find(l => l.id === list.id)!;
-    expect(after.items).toEqual([]);
+    expect(after.items).toHaveLength(2);
     expect(after.open_purchase_id).toBeNull();
   } finally {
     if (expenseId) await a.del(`/expenses/entries/${expenseId}`);
