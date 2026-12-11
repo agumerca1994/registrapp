@@ -224,7 +224,7 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
                 </button>
                 {invoiceOpen && (
                   <div className="pb-3 space-y-2.5">
-                    <ChoiceChips ariaLabel="Tipo de comprobante" wrap value={invoiceType}
+                    <ChoiceChips ariaLabel="Tipo de comprobante" wrap noCheck value={invoiceType}
                       onChange={v => setInvoiceType(v === invoiceType ? "" : v)} options={INVOICE_TYPES} />
                     <label className="block">
                       <FieldLabel>Punto de venta y número</FieldLabel>
