@@ -77,7 +77,7 @@ async def test_close_after_three_idle_hours(db):
     _sale(db, ar(10), source="whatsapp")
     out = await _next(db, user, ar(13, 5))
     assert out["step"]["key"] == "cierre"
-    assert "Desde las 10:00" in out["step"]["body"]
+    assert out["step"]["title"] == "¿Terminaste el día?"
     assert out["step"]["href"] == "/ventas?cerrar=1"
 
 
@@ -88,7 +88,7 @@ async def test_close_after_hours_and_not_once_closed(db):
     _sale(db, ar(20, 20), kind="cierre")
     await db.flush()
     out = await _next(db, user, ar(20, 30))
-    assert {"key": "cierre", "title": "Cerrá la caja"} in out["celebrate"]
+    assert {"key": "cierre", "title": "¿Terminaste el día?"} in out["celebrate"]
     assert out["step"] is None or out["step"]["key"] != "cierre"
 
 
@@ -97,7 +97,7 @@ async def test_morning_offers_yesterdays_close(db):
     yesterday = TODAY - timedelta(days=1)
     _sale(db, ar(12, day=yesterday), day=yesterday, source="whatsapp")
     out = await _next(db, user, ar(8, 40))
-    assert out["step"]["title"] == "¿Cómo te fue ayer?"
+    assert out["step"]["title"] == "¿Cerramos ayer?"
     assert out["step"]["href"] == f"/ventas?cerrar=1&dia={yesterday.isoformat()}"
 
 
