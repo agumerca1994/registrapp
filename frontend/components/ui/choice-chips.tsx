@@ -32,7 +32,7 @@ export interface ChoiceOption {
 }
 
 export function ChoiceChips({
-  value, onChange, options, trailing, ariaLabel, className = "", wrap = false,
+  value, onChange, options, trailing, ariaLabel, className = "", wrap = false, noCheck = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -46,6 +46,8 @@ export function ChoiceChips({
    * en el borde del modal y nadie la ve.
    */
   wrap?: boolean;
+  /** El elegido se marca sólo con el color, sin el tilde (por ejemplo, el tipo de comprobante). */
+  noCheck?: boolean;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -94,7 +96,7 @@ export function ChoiceChips({
                   : "border-border bg-card text-foreground hover:bg-accent",
               )}
             >
-              {selected ? (
+              {selected && !noCheck ? (
                 <Check className="w-3 h-3 shrink-0" />
               ) : o.dot ? (
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: o.dot }} />
