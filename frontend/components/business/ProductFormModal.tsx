@@ -9,7 +9,8 @@ import { cleanCode, generateEan13 } from "@/lib/barcode";
 import { formatARS, getErrorMessage, parseAmount } from "@/lib/utils";
 import ProductTour from "@/components/ProductTour";
 import { PRODUCT_FORM_STEPS } from "@/components/business/tours";
-import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
+import { FIELD, FieldLabel, SegmentedToggle, SelectField } from "@/components/ui/form";
+import { usePurchaseLists } from "@/lib/purchases";
 import { AmountField, FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { BarcodeScanner } from "@/components/business/BarcodeScanner";
 import { applyPhoto, PhotoPicker, type PhotoDraft } from "@/components/business/ProductPhoto";
@@ -67,6 +68,9 @@ export function ProductFormModal({ product, stayHere, initialName, initialBarcod
       ? Number(product.min_stock).toLocaleString("es-AR", { maximumFractionDigits: 3 }) : "",
   );
   const [scanning, setScanning] = useState(false);
+  // Dónde se repone (sólo al editar, y sólo si ya hay listas de compras).
+  const { lists: purchaseLists } = usePurchaseLists(editing && product?.kind === "reventa");
+  const [listId, setListId] = useState(product?.purchase_list_id ? String(product.purchase_list_id) : "");
   const [unit, setUnit] = useState<Unit>(product?.unit ?? "unidad");
   // Un elaborado nuevo arranca con precio de venta: es lo que casi siempre se sabe.
   const [pricing, setPricing] = useState<Pricing>(
@@ -107,6 +111,9 @@ export function ProductFormModal({ product, stayHere, initialName, initialBarcod
       barcode: cleanCode(barcode) || null,
       // Vacío saca el aviso.
       ...(editing ? { min_stock: min.trim() ? parseAmount(min) : null } : {}),
+      // Cambiarla muda lo que estaba anotado para comprar a la lista nueva.
+      ...(editing && listId !== (product!.purchase_list_id ? String(product!.purchase_list_id) : "")
+        ? { purchase_list_id: listId ? Number(listId) : null } : {}),
     };
     let data: Product;
     try {
@@ -214,6 +221,14 @@ export function ProductFormModal({ product, stayHere, initialName, initialBarcod
                 {!product!.track_stock && min.trim() !== "" && (
                   <p className="mt-1 px-1.5 text-sm text-muted-foreground">El aviso empieza cuando cargues cuánto hay.</p>
                 )}
+              </div>
+            )}
+            {editing && kind === "reventa" && purchaseLists.length > 0 && (
+              <div>
+                <FieldLabel hint="(opcional)">Se repone en</FieldLabel>
+                <SelectField value={listId} onChange={setListId} placeholder="Ninguna lista de compras"
+                  options={[{ value: "", label: "Ninguna" }, ...purchaseLists.map(l => ({ value: String(l.id), label: l.name }))]} />
+                <p className="mt-1 px-1.5 text-sm text-muted-foreground">La lista de compras que se propone cuando hay que reponerlo.</p>
               </div>
             )}
             {editing && (

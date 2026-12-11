@@ -260,7 +260,8 @@ async def stock_levels(db: AsyncSession, tenant_id: int) -> list[dict]:
         qty = levels.get(p.id, Decimal(0))
         alert = "negativo" if qty < 0 else ("bajo" if p.min_stock is not None and qty <= p.min_stock else None)
         out.append({"product_id": p.id, "name": p.name, "unit": p.unit, "on_hand": qty,
-                    "min_stock": p.min_stock, "alert": alert})
+                    "min_stock": p.min_stock, "alert": alert, "kind": p.kind,
+                    "purchase_list_id": p.purchase_list_id})
     return out
 
 

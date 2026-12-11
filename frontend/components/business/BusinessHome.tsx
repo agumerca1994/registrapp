@@ -29,6 +29,7 @@ import { SaleSheet } from "@/components/sales/SaleSheet";
 import SaleFormModal from "@/components/sales/SaleFormModal";
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { BusinessWelcome } from "@/components/business/BusinessWelcome";
+import { PurchaseAddSheet } from "./PurchaseAddSheet";
 import { ProductSuggestion } from "@/components/business/ProductSuggestion";
 
 interface CategoryRow {
@@ -52,7 +53,7 @@ interface BusinessSummary {
   sales_total: number;
   sales_by_method: { method: PaymentMethod; total: number }[];
   top_products: { product_id: number | null; name: string; color: string | null; qty: number; revenue: number }[];
-  stock_alerts: { product_id: number; name: string; on_hand: number | string; alert: "negativo" | "bajo" }[];
+  stock_alerts: { product_id: number; name: string; on_hand: number | string; alert: "negativo" | "bajo"; kind?: "reventa" | "elaborado" }[];
   /** Lo que deben los clientes hoy, cuánto de eso venció y cuántos tienen algo vencido. */
   receivables?: number | string;
   receivables_overdue?: number | string;
@@ -99,7 +100,13 @@ function Shortcuts() {
 const MAX_RESOLVE = 3;
 
 /** Lo que espera algo de hoy: lo que avisa el día y el stock. Tres a la vista, el resto en su pantalla. */
-function ToResolve({ day, alerts, data }: { day: DaySummary | null; alerts: BusinessSummary["stock_alerts"]; data: BusinessSummary | null }) {
+function ToResolve({ day, alerts, data, onReorder }: {
+  day: DaySummary | null;
+  alerts: BusinessSummary["stock_alerts"];
+  data: BusinessSummary | null;
+  /** Lo de reventa que se acaba se repone: va a una lista de compras y deja de avisar acá. */
+  onReorder: (productId: number) => void;
+}) {
   const overdue = Number(data?.receivables_overdue ?? 0);
   const late = data?.overdue_customers ?? 0;
   const rows = [
@@ -107,14 +114,14 @@ function ToResolve({ day, alerts, data }: { day: DaySummary | null; alerts: Busi
     ...(day?.warnings.length ? [{
       key: "cierre", href: "/ventas", title: "Revisá el cierre de hoy",
       sub: day.warnings.length === 1 ? day.warnings[0] : `${day.warnings.length} avisos sobre lo contado y lo vendido`,
-      wrap: true, danger: false,
+      wrap: true, danger: false, reorder: undefined as (() => void) | undefined,
     }] : []),
     // Sólo lo vencido: lo que deben sin vencer no es algo que resolver hoy.
     ...(overdue > 0 ? [{
       key: "cuentas", href: "/cuentas",
       title: `Te deben ${formatARSRound(Number(data?.receivables ?? 0))}`,
       sub: `${formatARSRound(overdue)} vencido, de ${late === 1 ? "un cliente" : `${late} clientes`}`,
-      wrap: false, danger: true,
+      wrap: false, danger: true, reorder: undefined,
     }] : []),
     ...alerts.map(a => ({
       key: `p${a.product_id}`,
@@ -125,6 +132,7 @@ function ToResolve({ day, alerts, data }: { day: DaySummary | null; alerts: Busi
         : `Quedan ${Number(a.on_hand).toLocaleString("es-AR")}`,
       wrap: false,
       danger: a.alert === "negativo",
+      reorder: a.kind === "reventa" ? () => onReorder(a.product_id) : undefined,
     })),
   ];
   if (rows.length === 0) return null;
@@ -132,7 +140,18 @@ function ToResolve({ day, alerts, data }: { day: DaySummary | null; alerts: Busi
     <section data-tour="home-stock" className="rounded-3xl pt-3.5 px-2.5 pb-2.5 bg-accent border border-[#CFC9E4]">
       <h2 className="mx-2 mb-2.5 font-marca text-xs font-normal text-[#3B2FB3]">{rows.length} para resolver</h2>
       <MotionList className="space-y-1.5">
-        {rows.slice(0, MAX_RESOLVE).map(row => (
+        {rows.slice(0, MAX_RESOLVE).map(row => row.reorder ? (
+          <div key={row.key} className="min-h-[58px] flex items-center gap-3 pl-3.5 pr-2 py-[7px] rounded-2xl bg-white">
+            <span className="flex-1 min-w-0">
+              <span className="block font-semibold text-[15.5px] truncate">{row.title}</span>
+              <span className={`block text-sm truncate ${row.danger ? "text-destructive font-medium" : "text-muted-foreground"}`}>{row.sub}</span>
+            </span>
+            <button type="button" onClick={row.reorder}
+              className="h-9 px-4 flex items-center rounded-full bg-ink text-background text-sm font-semibold shrink-0 active:scale-[0.97] transition-transform duration-100">
+              Reponer
+            </button>
+          </div>
+        ) : (
           <Link key={row.key} href={row.href} className="min-h-[58px] flex items-center gap-3 pl-3.5 pr-2 py-[7px] rounded-2xl bg-white">
             <span className="flex-1 min-w-0">
               <span className="block font-semibold text-[15.5px] truncate">{row.title}</span>
@@ -274,6 +293,8 @@ export default function BusinessHome() {
   const [dayState, setDayState] = useState<"loading" | "ok" | "failed">("loading");
   const [products, setProducts] = useState<Product[]>([]);
   const [showDetail, setShowDetail] = useState(false);
+  const [reorder, setReorder] = useState<Product | null>(null);
+  const reaccionar = useReaccion();
 
   useEffect(() => {
     setLoading(true);
@@ -372,7 +393,8 @@ export default function BusinessHome() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
         <div className="space-y-4 min-w-0">
-          <ToResolve day={day} alerts={alerts} data={data ?? null} />
+          <ToResolve day={day} alerts={alerts} data={data ?? null}
+            onReorder={id => setReorder(products.find(p => p.id === id) ?? null)} />
           <ProductSuggestion products={products} refresh={day} onSaved={() => { loadProducts(); loadDay(); }} />
           {day && <TodaySales day={day} products={products} onChanged={() => { loadDay(); setMonthTry(n => n + 1); }} />}
         </div>
@@ -440,6 +462,11 @@ export default function BusinessHome() {
       {/* Lo de todos los días en un comercio es vender: el `+` de Inicio abre una
           venta. Los gastos tienen su `+` en Egresos. */}
       <Fab label="Nueva venta" data-tour="home-add" onClick={() => router.push("/ventas?nueva=1")} />
+      {reorder && (
+        <PurchaseAddSheet product={reorder}
+          onDone={l => { reaccionar("guardado", `${reorder.name} en ${l.name}`); setReorder(null); setMonthTry(n => n + 1); }}
+          onClose={() => setReorder(null)} />
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 PayeeKind = Literal["proveedor", "empleado", "otro"]
 
@@ -74,6 +74,8 @@ class ProductUpdate(BaseModel):
     # Un `null` explícito lo saca.
     barcode: str | None = None
     is_active: bool | None = None
+    # La lista de compras donde se repone; un `null` explícito lo saca.
+    purchase_list_id: int | None = None
 
 
 class ProductOut(BaseModel):
@@ -92,6 +94,7 @@ class ProductOut(BaseModel):
     track_stock: bool = False
     min_stock: Decimal | None = None
     barcode: str | None = None
+    purchase_list_id: int | None = None
     color: str | None = None
     photo_rev: int | None = None
     is_active: bool = True
@@ -265,6 +268,8 @@ class StockLevelOut(BaseModel):
     on_hand: Decimal
     min_stock: Decimal | None = None
     alert: str | None = None  # "negativo" | "bajo"
+    kind: str | None = None
+    purchase_list_id: int | None = None
 
 
 # ── Medios de pago ───────────────────────────────────────────────────────────
@@ -528,3 +533,39 @@ class CustomerAccountOut(BaseModel):
 
 
 DaySummary.model_rebuild()
+
+
+# ── Listas de compras ─────────────────────────────────────────────────────────
+
+class PurchaseListIn(BaseModel):
+    name: str
+
+
+class PurchaseItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    list_id: int
+    product_id: int | None = None
+    description: str | None = None
+    qty: Decimal | None = None
+
+
+class PurchaseListOut(BaseModel):
+    id: int
+    name: str
+    items: list[PurchaseItemOut] = []
+
+
+class PurchaseItemIn(BaseModel):
+    product_id: int | None = None
+    description: str | None = None
+    qty: Decimal | None = None
+    # El producto ya está en otra lista: True lo saca de allá, False lo deja en las dos.
+    move: bool = False
+
+
+class PurchaseItemUpdate(BaseModel):
+    qty: Decimal | None = None
+    description: str | None = None
+    list_id: int | None = None

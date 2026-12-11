@@ -1,0 +1,106 @@
+/**
+ * Listas de compras de un negocio (`/purchase-lists`). Una lista es un lugar o
+ * un proveedor ("Mayorista", "Distribuidora Norte") y no se termina: se le
+ * suman y sacan cosas. Cada producto recuerda la última lista donde se repuso,
+ * y un producto que está en una lista deja de avisar en Inicio que se acaba.
+ */
+"use client";
+
+import { useEffect, useSyncExternalStore } from "react";
+import api from "@/lib/api";
+import { qtyWithUnit, type Product } from "@/lib/sales";
+
+export interface PurchaseItem {
+  id: number;
+  list_id: number;
+  /** Un producto del catálogo, o null si es algo anotado a mano (un insumo). */
+  product_id: number | null;
+  description: string | null;
+  qty: number | string | null;
+}
+
+export interface PurchaseList {
+  id: number;
+  name: string;
+  items: PurchaseItem[];
+}
+
+// En memoria por carga, como los clientes: Inicio, el producto y Compras leen lo mismo.
+let cache: PurchaseList[] | null = null;
+let inflight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach(l => l());
+
+/** Reemplaza las listas con lo que devolvió una escritura (todas devuelven todas). */
+export function setPurchaseLists(lists: PurchaseList[]) {
+  cache = lists;
+  emit();
+}
+
+export function reloadPurchaseLists(): Promise<void> {
+  inflight = api.get<PurchaseList[]>("/purchase-lists")
+    .then(r => setPurchaseLists(r.data))
+    .catch(() => {})
+    .finally(() => { inflight = null; });
+  return inflight;
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => { listeners.delete(l); };
+}
+
+export function usePurchaseLists(enabled = true) {
+  const lists = useSyncExternalStore(subscribe, () => cache, () => null);
+  useEffect(() => { if (enabled && !cache && !inflight) void reloadPurchaseLists(); }, [enabled]);
+  return { lists: lists ?? [], loaded: lists !== null };
+}
+
+export async function createPurchaseList(name: string): Promise<PurchaseList> {
+  const { data } = await api.post<PurchaseList>("/purchase-lists", { name });
+  setPurchaseLists([...(cache ?? []), data].sort((a, b) => a.name.localeCompare(b.name, "es")));
+  return data;
+}
+
+export async function addPurchaseItem(listId: number, body: { product_id?: number; description?: string; qty?: number | null; move?: boolean }) {
+  const { data } = await api.post<PurchaseList[]>(`/purchase-lists/${listId}/items`, body);
+  setPurchaseLists(data);
+}
+
+export async function updatePurchaseItem(itemId: number, body: { qty?: number | null; description?: string; list_id?: number }) {
+  const { data } = await api.patch<PurchaseList[]>(`/purchase-lists/items/${itemId}`, body);
+  setPurchaseLists(data);
+}
+
+export async function removePurchaseItem(itemId: number) {
+  const { data } = await api.delete<PurchaseList[]>(`/purchase-lists/items/${itemId}`);
+  setPurchaseLists(data);
+}
+
+/** Las otras listas donde ya está un producto: para preguntar si moverlo o dejarlo en las dos. */
+export function otherListsWith(lists: PurchaseList[], productId: number, listId: number): PurchaseList[] {
+  return lists.filter(l => l.id !== listId && l.items.some(i => i.product_id === productId));
+}
+
+/** El nombre de un renglón: el del producto o lo anotado. */
+export function itemName(item: PurchaseItem, products: Product[]): string {
+  if (item.product_id == null) return item.description ?? "";
+  return products.find(p => p.id === item.product_id)?.name ?? "Producto";
+}
+
+/** "24", "2,5 kg" o nada si no se dijo cuánto. */
+export function itemQty(item: PurchaseItem, products: Product[]): string {
+  if (item.qty == null) return "";
+  const unit = products.find(p => p.id === item.product_id)?.unit ?? "unidad";
+  return qtyWithUnit(item.qty, unit);
+}
+
+/** El texto para mandar por WhatsApp: el nombre de la lista y un renglón por cosa. */
+export function purchaseMessage(list: PurchaseList, products: Product[], business?: string | null): string {
+  const lines = list.items.map(i => {
+    const q = itemQty(i, products);
+    return `• ${q ? `${q} ` : ""}${itemName(i, products)}`;
+  });
+  const head = business ? `Pedido de ${business}` : `Lista de compras: ${list.name}`;
+  return [head, "", ...lines].join("\n");
+}

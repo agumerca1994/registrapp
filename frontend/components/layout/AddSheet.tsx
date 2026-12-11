@@ -39,6 +39,7 @@ const BUSINESS_HERE: Record<string, { label: string; hint: string; which?: strin
   "/cuentas": { label: "Nuevo cliente", hint: "Para anotarle lo que se lleva a cuenta" },
   "/productos": { label: "Nuevo producto", hint: "Con foto, costo y código, sin sumar stock", which: "producto" },
   "/precios": { label: "Nueva lista de precios", hint: "Otro margen sobre el costo, como mayorista" },
+  "/compras": { label: "Nueva lista de compras", hint: "Por proveedor o por lugar donde comprás" },
   ...(features.businessCards ? { "/tarjetas": HERE["/tarjetas"] } : {}),
   "/calendario": HERE["/calendario"],
 };

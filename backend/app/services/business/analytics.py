@@ -21,6 +21,7 @@ from app.models.business import (
 from app.models.expense import ExpenseEntry
 from app.services import analytics
 from app.services.business import customers as customers_service
+from app.services.business import purchases
 from app.services.business import stock as stock_service
 from app.services.business.sales import collections_by_day
 from app.services.analytics import CategorySummary
@@ -54,6 +55,14 @@ class ProductSold(BaseModel):
     color: str | None = None
     # Sólo lo que tiene precio en la línea: una venta rápida no se reparte.
     revenue: Decimal
+
+
+async def _open_alerts(db: AsyncSession, tenant_id: int) -> list[dict]:
+    """Lo que se está acabando y todavía no está en ninguna lista de compras:
+    lo que ya está en una lista se repone cuando decida quien compra."""
+    listed = await purchases.listed_product_ids(db, tenant_id)
+    return [lv for lv in await stock_service.stock_levels(db, tenant_id)
+            if lv["alert"] and lv["product_id"] not in listed]
 
 
 class BusinessSummary(BaseModel):
@@ -204,7 +213,7 @@ async def business_summary(
         sales_by_method=await sales_by_method(db, tenant_id, start, end),
         sales_by_day=by_day,
         top_products=await top_products(db, tenant_id, start, end),
-        stock_alerts=[lv for lv in await stock_service.stock_levels(db, tenant_id) if lv["alert"]],
+        stock_alerts=await _open_alerts(db, tenant_id),
         receivables=owed, receivables_overdue=overdue, overdue_customers=overdue_count,
         has_sales=bool(by_day) or await db.scalar(
             select(Sale.id).where(Sale.tenant_id == tenant_id).limit(1)

@@ -5,6 +5,7 @@ from app.core.access import Actor, get_owner_user, get_staff_user
 from app.core.database import get_db
 from app.schemas.business import PriceHistoryOut, ProductCreate, ProductOut, ProductSuggestionOut, ProductUpdate
 from app.services.business.product_suggestions import product_suggestions
+from app.services.business import purchases
 from app.services.business import price_lists, price_updates, product_photos, products as products_service
 
 # El catálogo lo ve cualquiera del negocio (hace falta para cargar una venta);
@@ -54,8 +55,10 @@ async def update_product(
 ):
     tenant_id = actor.user.tenant_id
     product = await products_service.assert_owns_product(db, tenant_id, product_id)
-    await products_service.update_product(db, product, tenant_id, body.model_dump(exclude_unset=True),
-                                          user_id=actor.user.id)
+    updates = body.model_dump(exclude_unset=True)
+    if "purchase_list_id" in updates:
+        await purchases.set_product_list(db, product, updates.pop("purchase_list_id"))
+    await products_service.update_product(db, product, tenant_id, updates, user_id=actor.user.id)
     await price_lists.attach_prices(db, product.tenant_id, [product])
     await db.commit()
     return product

@@ -53,7 +53,7 @@ from app.models.currency_operation import CurrencyOperation  # noqa: E402
 from app.models.mortgage import MortgageLoan  # noqa: E402
 from app.models.payment_reminder import PaymentReminder  # noqa: E402
 from app.models.macro_variable import MacroVariable  # noqa: E402
-from app.models.business import Customer, CustomerPayment, Payee, PaymentMethod, PriceList, PriceListItem, PriceUpdate, Product, ProductPhoto, ProductPriceChange, Sale, SaleLine, SalePayment, StockMovement  # noqa: E402
+from app.models.business import Customer, CustomerPayment, Payee, PaymentMethod, PriceList, PriceListItem, PriceUpdate, Product, ProductPhoto, ProductPriceChange, PurchaseList, PurchaseListItem, Sale, SaleLine, SalePayment, StockMovement  # noqa: E402
 from app.models.contact import SharedContact, TenantContact  # noqa: E402
 from app.models.app_log import AppLog  # noqa: E402
 from app.models.bot_case import BotCase  # noqa: E402
@@ -124,6 +124,8 @@ _TABLES = [
     SalePayment.__table__,
     StockMovement.__table__,
     PaymentMethod.__table__,
+    PurchaseList.__table__,
+    PurchaseListItem.__table__,
     # La agenda: el alta (register/join) vincula contactos al usuario nuevo.
     SharedContact.__table__,
     TenantContact.__table__,
