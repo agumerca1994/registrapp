@@ -540,3 +540,6 @@ class PurchaseLine(Base):
     qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # Algo anotado a mano que, al finalizar, pasa a ser un producto de reventa
+    # por unidad (con lo pagado como costo) y entra al stock.
+    add_to_stock: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

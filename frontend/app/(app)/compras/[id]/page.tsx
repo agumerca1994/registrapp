@@ -12,6 +12,7 @@ import type { Product } from "@/lib/sales";
 import { itemName, itemQty, purchaseMessage, reloadPurchaseLists, startPurchase, usePurchaseLists, type PurchaseItem } from "@/lib/purchases";
 import { getErrorMessage } from "@/lib/utils";
 import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, SCREEN_TITLE } from "@/components/business/ui";
+import { Chip } from "@/components/ui/chip";
 import { PurchaseListForm } from "@/components/business/PurchaseListForm";
 import { PurchaseAddSheet } from "@/components/business/PurchaseAddSheet";
 import { PurchaseItemSheet } from "@/components/business/PurchaseItemSheet";
@@ -84,7 +85,10 @@ export default function PurchaseListPage() {
         </DropdownMenu.Root>
       </div>
 
-      <h1 className={`${SCREEN_TITLE} truncate`}>{list.name}</h1>
+      <div className="flex items-center gap-3">
+        <h1 className={`${SCREEN_TITLE} min-w-0 truncate`}>{list.name}</h1>
+        {list.open_purchase_id && <Chip tone="amber" className="ml-auto shrink-0">Compra en curso</Chip>}
+      </div>
 
       {list.items.length === 0 ? (
         <EmptyState text="Esta lista está vacía. Sumale productos o anotá a mano lo que no vendés, como bolsas o insumos." />
@@ -121,9 +125,6 @@ export default function PurchaseListPage() {
           className="w-full h-[52px] rounded-full bg-ink text-background font-semibold text-[15.5px] inline-flex items-center justify-center gap-2 disabled:opacity-60 active:scale-[0.98] transition-transform duration-100">
           <ShoppingCart className="w-4 h-4" /> {list.open_purchase_id ? "Seguir la compra" : "Iniciar compra"}
         </button>
-        {list.open_purchase_id && (
-          <p className="px-2 text-sm text-center text-muted-foreground">Tenés una compra en curso con esta lista.</p>
-        )}
         {list.items.length > 0 && (
           <button type="button" onClick={send}
             className="w-full h-[52px] rounded-full border border-border bg-card font-semibold text-[15.5px] inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform duration-100">

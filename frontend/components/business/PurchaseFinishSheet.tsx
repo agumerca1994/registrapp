@@ -123,6 +123,7 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
                       <span className="block truncate font-medium">{p?.name ?? l.description}</span>
                       <span className="block text-sm text-muted-foreground tabular-nums">
                         {qtyWithUnit(q, p?.unit ?? "unidad")} × {c === null ? "sin costo" : money(c)}
+                        {!p && l.addToStock && " · producto nuevo"}
                       </span>
                     </span>
                     <span className="tabular-nums">{lineTotal(l) === null ? "—" : money(lineTotal(l)!)}</span>

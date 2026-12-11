@@ -92,7 +92,7 @@ async def test_free_items_names_and_delete(db):
 
 from sqlalchemy import select  # noqa: E402
 
-from app.models.business import Payee, Purchase, PurchaseLine, StockMovement  # noqa: E402
+from app.models.business import Payee, Product, Purchase, PurchaseLine, StockMovement  # noqa: E402
 from app.models.expense import ExpenseEntry  # noqa: E402
 from app.services.business import purchasing  # noqa: E402
 from app.services.business.purchasing import LineIn  # noqa: E402
@@ -190,3 +190,27 @@ async def test_discard_and_deleting_the_list_drop_the_open_purchase(db):
     await purchases.delete_list(db, norte)
     assert await db.scalar(select(Purchase.id)) is None
     assert await db.scalar(select(PurchaseLine.id)) is None
+
+
+async def test_free_items_marked_add_to_stock_become_resale_products(db):
+    coca, norte = await _list_with_coca(db)
+    old = await products.create_product(db, 1, name="Servilletas", kind="reventa", cost=D(50))
+    old.is_active = False
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchasing.save_draft(db, p, purchase_date=None, lines=[
+        LineIn(description="Bolsas", qty=D(2), unit_cost=D(500)),  # insumo: no entra al stock
+        LineIn(description="Alfajor Jorgito", qty=D(24), unit_cost=D(300), add_to_stock=True),
+        LineIn(description="servilletas", qty=D(10), unit_cost=D(60), add_to_stock=True),
+        # Marcarlo en un producto que ya existe no cambia nada.
+        LineIn(product_id=coca.id, qty=D(1), unit_cost=D(1000), add_to_stock=True),
+    ])
+    assert [l.add_to_stock for l in await purchasing.lines_of(db, p.id)] == [False, True, True, False]
+    done = await purchasing.finish(db, p, user_id=1, payment_method="efectivo")
+    assert done.created_products == 1
+    alfajor = await db.scalar(select(Product).where(Product.name == "Alfajor Jorgito"))
+    assert alfajor.kind == "reventa" and alfajor.unit == "unidad" and alfajor.cost == D(300) and alfajor.track_stock
+    # El que ya existía (archivado) vuelve y se usa, con el costo nuevo.
+    assert old.is_active and old.cost == D(60)
+    levels = await stock.on_hand(db, 1, [alfajor.id, old.id])
+    assert levels[alfajor.id] == D(24) and levels[old.id] == D(10)
+    assert await db.scalar(select(Product).where(Product.name == "Bolsas")) is None

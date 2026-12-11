@@ -94,6 +94,7 @@ class LineIn:
     qty: Decimal | None = None
     unit_cost: Decimal | None = None
     amount: Decimal | None = None
+    add_to_stock: bool = False
 
 
 def _clean_text(raw: str | None) -> str | None:
@@ -126,6 +127,7 @@ async def save_draft(db: AsyncSession, p: Purchase, *, purchase_date: date | Non
             qty=raw.qty if kind == "item" else None,
             unit_cost=raw.unit_cost if kind == "item" else None,
             amount=raw.amount if kind == "extra" else None,
+            add_to_stock=bool(raw.add_to_stock) and kind == "item" and raw.product_id is None,
         ))
     await db.flush()
 
@@ -193,6 +195,7 @@ class Finished:
     expense_entry_id: int
     total: Decimal
     updated_costs: int
+    created_products: int = 0
 
 
 async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method: str,
@@ -221,6 +224,7 @@ async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method:
 
     await stock_service_lock(db, p.tenant_id)
     payee = await _payee(db, p.tenant_id, payee_id, new_payee_name)
+    created = await _create_products(db, p.tenant_id, bought, user_id)
     product_ids = {l.product_id for l in bought if l.product_id}
     products = {pr.id: pr for pr in (await db.scalars(
         select(Product).where(Product.id.in_(product_ids)))).all()} if product_ids else {}
@@ -267,7 +271,38 @@ async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method:
             elif list_action == "delete":
                 await delete_list(db, pl)
     await db.flush()
-    return Finished(expense_entry_id=entry.id, total=amount, updated_costs=updated)
+    return Finished(expense_entry_id=entry.id, total=amount, updated_costs=updated, created_products=created)
+
+
+async def _create_products(db: AsyncSession, tenant_id: int, bought: list[PurchaseLine], user_id: int) -> int:
+    """Lo anotado a mano con "Agregar al stock de ventas" pasa a ser un producto
+    de reventa por unidad, con lo pagado como costo; el renglón queda apuntando
+    a él y desde ahí sigue como cualquier producto (stock, costo). Si ya hay uno
+    con ese nombre, aunque esté archivado, se usa ése."""
+    created = 0
+    by_key: dict[str, int] = {}
+    for l in bought:
+        if l.product_id is not None or not l.add_to_stock or not l.description:
+            continue
+        name, key = name_and_key(l.description)
+        if key in by_key:
+            l.product_id = by_key[key]
+            continue
+        found = await db.scalar(select(Product).where(Product.tenant_id == tenant_id, Product.name_key == key))
+        if found is not None:
+            if not found.is_active:
+                found.is_active = True
+            product = found
+        else:
+            product = await products_service.create_product(
+                db, tenant_id, name=name, kind=products_service.PRODUCT_KIND_RESALE, unit="unidad",
+                cost=Decimal(l.unit_cost), user_id=user_id)
+            created += 1
+        by_key[key] = product.id
+        l.product_id = product.id
+        l.description = None
+    await db.flush()
+    return created
 
 
 @dataclass

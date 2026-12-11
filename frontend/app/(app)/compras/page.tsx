@@ -12,6 +12,7 @@ import { useNuevo } from "@/lib/nuevo";
 import { qtyWithUnit, type Product } from "@/lib/sales";
 import { itemName, reloadPurchaseLists, usePurchaseLists } from "@/lib/purchases";
 import { EmptyState, SCREEN_TITLE, SECTION_TITLE } from "@/components/business/ui";
+import { Chip } from "@/components/ui/chip";
 import { PurchaseListForm } from "@/components/business/PurchaseListForm";
 import { PurchaseAddSheet } from "@/components/business/PurchaseAddSheet";
 import type { StockLevel } from "@/components/business/types";
@@ -71,10 +72,11 @@ export default function ComprasPage() {
               <Link key={l.id} href={`/compras/${l.id}`} data-testid="purchase-list-row"
                 className="min-h-[64px] flex items-center gap-3 border-b border-border last:border-b-0 py-2 active:opacity-60 transition-opacity">
                 <span className="flex-1 min-w-0">
-                  <span className="block font-semibold text-[15.5px] text-foreground truncate">{l.name}</span>
-                  {l.open_purchase_id
-                    ? <span className="block text-sm font-medium text-amber-700 truncate">Compra en curso</span>
-                    : <span className="block text-sm text-muted-foreground truncate">{detail}</span>}
+                  <span className="flex items-center gap-2">
+                    <span className="min-w-0 font-semibold text-[15.5px] text-foreground truncate">{l.name}</span>
+                    {l.open_purchase_id && <Chip tone="amber" className="shrink-0">Compra en curso</Chip>}
+                  </span>
+                  <span className="block text-sm text-muted-foreground truncate">{detail}</span>
                 </span>
                 {l.items.length > 0 && (
                   <span className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">

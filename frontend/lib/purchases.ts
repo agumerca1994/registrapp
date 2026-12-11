@@ -37,6 +37,7 @@ export interface PurchaseLine {
   qty: number | string | null;
   unit_cost: number | string | null;
   amount: number | string | null;
+  add_to_stock?: boolean;
 }
 
 /** Una compra hecha con una lista: en curso (`open`) mientras se edita, `done` al finalizarla. */
@@ -147,6 +148,8 @@ export interface DraftLine {
   qtyText: string;
   costText: string;
   amountText: string;
+  /** Algo anotado a mano que al finalizar se crea como producto y entra al stock. */
+  addToStock: boolean;
 }
 
 export const draftNum = (t: string): number | null => (t.trim() ? parseAmount(t) : null);

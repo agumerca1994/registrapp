@@ -580,6 +580,8 @@ class PurchaseLineIn(BaseModel):
     qty: Decimal | None = None
     unit_cost: Decimal | None = None
     amount: Decimal | None = None
+    # Sólo en algo anotado a mano: al finalizar se crea como producto y entra al stock.
+    add_to_stock: bool = False
 
 
 class PurchaseLineOut(PurchaseLineIn):
@@ -618,3 +620,4 @@ class PurchaseFinishOut(BaseModel):
     expense_entry_id: int
     total: Decimal
     updated_costs: int
+    created_products: int = 0
