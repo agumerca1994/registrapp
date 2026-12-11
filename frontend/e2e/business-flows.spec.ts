@@ -963,8 +963,9 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await page.getByTestId("purchase-methods").getByRole("button", { name: "Transferencia" }).click();
     await expect(page.getByRole("dialog", { name: "¿Vas a volver a comprar con esta lista?" })).toBeVisible();
     await page.getByTestId("purchase-list-actions").getByRole("button", { name: /Sí, mantenerla/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/compras/${list.id}$`));
-    await expect(page.getByRole("button", { name: "Iniciar compra" })).toBeVisible();
+    // Al finalizar vuelve a Compras, con todas las listas.
+    await expect(page).toHaveURL(/\/compras$/);
+    await expect(page.getByTestId("purchase-list-row").filter({ hasText: listName })).not.toContainText("Compra en curso");
 
     const entries: { id: number; amount: string; payment_method: string; payee_id: number | null; description: string }[] =
       await a.get(`/expenses/entries?q=${encodeURIComponent(listName)}`);
@@ -974,6 +975,16 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     expect(entry.payment_method).toBe("transferencia");
     expect(entry.payee_id).not.toBeNull();
     expect((entry as unknown as { notes: string }).notes).toContain("Factura A 0001-00001234");
+    // La ficha del egreso muestra la compra: proveedor, cómo se pagó, comprobante y lo comprado.
+    await page.goto(`/expenses?mes=${businessToday().slice(0, 7)}&abrir=${entry.id}`);
+    const sheet = page.getByRole("dialog", { name: listName });
+    await expect(sheet).toContainText("Transferencia");
+    await expect(sheet).toContainText("Proveedor");
+    await expect(sheet).toContainText("Factura A 0001-00001234");
+    await expect(sheet).toContainText(`12 × ${name}`);
+    await expect(sheet).toContainText(`6 × ${fresh}`);
+    await expect(sheet).toContainText("IVA");
+    await page.keyboard.press("Escape");
     // El costo que no se actualizó aparece para revisar en Productos.
     await page.goto("/productos");
     await expect(page.getByTestId("cost-suggestions")).toBeVisible();

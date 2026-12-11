@@ -1,5 +1,9 @@
 from fastapi import APIRouter, Depends, Response, status
+from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.business import Product, Purchase
 
 from app.core.access import Actor, get_owner_user
 from app.core.database import get_db
@@ -24,10 +28,21 @@ async def _out(db: AsyncSession, tenant_id: int) -> list[PurchaseListOut]:
 
 async def _purchase_out(db: AsyncSession, p) -> PurchaseOut:
     lines = await purchasing.lines_of(db, p.id)
+    ids = {l.product_id for l in lines if l.product_id}
+    products = {pr.id: pr for pr in (await db.scalars(select(Product).where(Product.id.in_(ids)))).all()} if ids else {}
+
+    def line_out(l) -> PurchaseLineOut:
+        out = PurchaseLineOut.model_validate(l)
+        pr = products.get(l.product_id)
+        out.name = pr.name if pr else l.description
+        out.unit = pr.unit if pr else ("unidad" if l.kind == "item" else None)
+        return out
+
     return PurchaseOut(id=p.id, list_id=p.list_id, list_name=p.list_name, status=p.status,
                        purchase_date=p.purchase_date, expense_entry_id=p.expense_entry_id,
-                       lines=[PurchaseLineOut.model_validate(l) for l in lines],
-                       total=purchasing.total(lines))
+                       lines=[line_out(l) for l in lines], total=purchasing.total(lines),
+                       invoice_type=p.invoice_type, invoice_number=p.invoice_number,
+                       invoice_label=purchasing.invoice_label(p.invoice_type, p.invoice_number))
 
 
 @router.get("", response_model=list[PurchaseListOut])
@@ -105,6 +120,16 @@ async def start_purchase(list_id: int, actor: Actor = Depends(get_owner_user), d
     out = await _purchase_out(db, p)
     await db.commit()
     return out
+
+
+@purchases_router.get("/by-expense/{entry_id}", response_model=PurchaseOut)
+async def purchase_of_expense(entry_id: int, actor: Actor = Depends(get_owner_user), db: AsyncSession = Depends(get_db)):
+    """La compra que generó un egreso: lo que se compró y el comprobante, para su ficha."""
+    p = await db.scalar(select(Purchase).where(
+        Purchase.tenant_id == actor.user.tenant_id, Purchase.expense_entry_id == entry_id))
+    if p is None:
+        raise HTTPException(404, "Ese egreso no viene de una compra")
+    return await _purchase_out(db, p)
 
 
 @purchases_router.get("/{purchase_id}", response_model=PurchaseOut)

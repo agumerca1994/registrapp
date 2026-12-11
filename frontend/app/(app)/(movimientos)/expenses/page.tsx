@@ -25,6 +25,9 @@ import { useMovimientos } from "@/components/movimientos/MovimientosContext";
 import { useNuevo } from "@/lib/nuevo";
 import type { Step } from "react-joyride";
 import { Card } from "@/components/ui/card";
+import { Chip } from "@/components/ui/chip";
+import { PAYMENT_METHOD_LABELS } from "@/lib/sales";
+import type { Purchase } from "@/lib/purchases";
 import { Fab } from "@/components/ui/fab";
 import ExpenseFormModal, { type ExpenseSaved } from "@/components/expense/ExpenseFormModal";
 import { draftFromParams, newDraft, type ExpenseDraft } from "@/components/expense/submit";
@@ -95,9 +98,10 @@ const SORT_LABELS: Record<SortKey, string> = {
 // creating what you're missing shouldn't cost you the form you already began.
 
 function EntryDetailModal({
-  entry, payeeName, loadedBy, onEdit, onDelete, onViewStatement, onViewMortgage, onRecurrenceChanged, onClose,
+  entry, business, payeeName, loadedBy, onEdit, onDelete, onViewStatement, onViewMortgage, onRecurrenceChanged, onClose,
 }: {
   entry: ExpenseEntry;
+  business?: boolean;
   payeeName?: string;
   loadedBy?: string;
   onEdit: () => void;
@@ -108,6 +112,16 @@ function EntryDetailModal({
   onClose: () => void;
 }) {
   const isCreditCard = entry.payment_method === "tarjeta_credito";
+  // Una compra hecha con una lista: lo que se compró y el comprobante, como la ficha de una venta.
+  const [purchase, setPurchase] = useState<Purchase | null>(null);
+  useEffect(() => {
+    if (entry.source !== "purchase") return;
+    api.get<Purchase>(`/purchases/by-expense/${entry.id}`).then(r => setPurchase(r.data)).catch(() => {});
+  }, [entry.id, entry.source]);
+  // En un negocio, cómo se pagó va en un chip, igual que en una venta.
+  const methodChip = business && entry.payment_method && !isCreditCard
+    ? <Chip tone="violet">{PAYMENT_METHOD_LABELS[entry.payment_method] ?? entry.payment_method}</Chip>
+    : undefined;
   const actions = isCreditCard ? (
     <SheetLink note="Es de tarjeta: se edita o se elimina desde su resumen." label="Ver en resumen" onClick={onViewStatement} />
   ) : entry.source === "mortgage" ? (
@@ -123,6 +137,7 @@ function EntryDetailModal({
       title={entry.description || entry.category.name}
       badge={{ label: entry.category.name, color: entry.category.color || "#6366f1" }}
       amount={entry.currency === "USD" ? formatUSD(entry.amount) : formatARS(entry.amount)}
+      chips={methodChip}
       onClose={onClose}
       footer={entry.recurrence_id && entry.recurrence_status ? (
         // Confirmar también un recurrente de tarjeta desde acá: es el mismo mes.
@@ -134,8 +149,20 @@ function EntryDetailModal({
       ) : actions}
     >
       {isCreditCard && <SheetRow label="Tarjeta">{entry.entity}</SheetRow>}
-      {payeeName && <SheetRow label="Pagado a">{payeeName}</SheetRow>}
-      {entry.notes && <SheetRow label="Notas">{entry.notes}</SheetRow>}
+      {payeeName && <SheetRow label={business ? "Proveedor" : "Pagado a"}>{payeeName}</SheetRow>}
+      {purchase?.invoice_label && <SheetRow label="Comprobante">{purchase.invoice_label}</SheetRow>}
+      {purchase && purchase.lines.filter(l => l.kind === "item" && Number(l.qty) > 0).map(l => (
+        <SheetRow key={l.id} label={l.unit === "kg"
+          ? `${Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg de ${l.name ?? ""}`
+          : `${Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} × ${l.name ?? ""}`}>
+          {l.unit_cost !== null && <span className="tabular-nums">{formatARS(Number(l.unit_cost) * Number(l.qty))}</span>}
+        </SheetRow>
+      ))}
+      {purchase && purchase.lines.filter(l => l.kind === "extra" && Number(l.amount)).map(l => (
+        <SheetRow key={l.id} label={l.name || "Otro"}><span className="tabular-nums">{formatARS(Number(l.amount))}</span></SheetRow>
+      ))}
+      {/* Las notas de una compra repiten lo de arriba (comprobante y lo comprado). */}
+      {entry.notes && !purchase && <SheetRow label="Notas">{entry.notes}</SheetRow>}
       {loadedBy && <SheetRow label="Lo cargó">{loadedBy}</SheetRow>}
     </EntrySheet>
   );
@@ -624,6 +651,7 @@ export default function ExpensesPage() {
       {detailEntry && (
         <EntryDetailModal
           entry={detailEntry}
+          business={business}
           payeeName={payeeName(detailEntry.payee_id)}
           loadedBy={loadedBy.nameOf(loaderId(detailEntry))}
           onEdit={() => { setDetailEntry(null); openEdit(detailEntry); }}

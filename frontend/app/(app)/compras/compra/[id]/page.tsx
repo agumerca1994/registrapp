@@ -304,7 +304,7 @@ export default function PurchasePage() {
             setFinishing(false);
             void reloadPurchaseLists();
             reaccionar("guardado", "Compra cargada");
-            router.replace(done.listKept && purchase.list_id ? `/compras/${purchase.list_id}` : "/compras");
+            router.replace("/compras");
           }}
           onClose={() => setFinishing(false)} />
       )}
