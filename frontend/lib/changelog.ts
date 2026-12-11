@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.22.1",
+    date: "2026-12-11",
+    notes: [
+      "Negocio nuevo: después de cargar tu primera venta o el total del día, una guía te muestra qué mirar en Inicio y cómo cargar la próxima con el +.",
+    ],
+  },
+  {
     version: "1.22.0",
     date: "2026-12-11",
     notes: [
