@@ -12,7 +12,7 @@ import { useNuevo } from "@/lib/nuevo";
 import { qtyWithUnit, type Product } from "@/lib/sales";
 import { itemName, reloadPurchaseLists, usePurchaseLists } from "@/lib/purchases";
 import { EmptyState, SCREEN_TITLE, SECTION_TITLE } from "@/components/business/ui";
-import { Chip } from "@/components/ui/chip";
+import { PurchaseOpenChip } from "@/components/business/PurchaseOpenChip";
 import { PurchaseListForm } from "@/components/business/PurchaseListForm";
 import { PurchaseAddSheet } from "@/components/business/PurchaseAddSheet";
 import type { StockLevel } from "@/components/business/types";
@@ -74,7 +74,7 @@ export default function ComprasPage() {
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-2">
                     <span className="min-w-0 font-semibold text-[15.5px] text-foreground truncate">{l.name}</span>
-                    {l.open_purchase_id && <Chip tone="amber" className="shrink-0">Compra en curso</Chip>}
+                    {l.open_purchase_id && <PurchaseOpenChip />}
                   </span>
                   <span className="block text-sm text-muted-foreground truncate">{detail}</span>
                 </span>
