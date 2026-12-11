@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.27.0",
+    date: "2026-12-11",
+    notes: [
+      "Negocio: \"Tu próximo paso\" en Inicio. Una tarjeta te propone, de a una, lo que todavía no probaste: activar los avisos, vincular tu WhatsApp, cargar productos, armar la lista de precios y más.",
+      "También te acompaña en el día: si pasa un rato sin ventas te pregunta si vendiste algo, y al terminar te recuerda cerrar la caja. Te llega como aviso al celular, tres por día como mucho.",
+      "\"Después\" la deja para más tarde y \"No\" la saca para siempre. \"Reiniciar guía\", en Configuración, las vuelve a mostrar.",
+    ],
+  },
+  {
     version: "1.26.2",
     date: "2026-12-11",
     notes: [
