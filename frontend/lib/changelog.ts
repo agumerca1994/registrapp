@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.25.3",
+    date: "2026-12-11",
+    notes: [
+      "Compras: un proveedor que todavía no existe se marca como \"Nuevo proveedor\". Si elegís uno que ya tenías con otro nombre, la lista pasa a llamarse como él.",
+    ],
+  },
+  {
     version: "1.25.2",
     date: "2026-12-11",
     notes: [
