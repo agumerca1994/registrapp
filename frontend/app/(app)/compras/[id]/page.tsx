@@ -12,7 +12,7 @@ import type { Product } from "@/lib/sales";
 import { itemName, itemQty, purchaseMessage, reloadPurchaseLists, startPurchase, usePurchaseLists, type PurchaseItem } from "@/lib/purchases";
 import { getErrorMessage } from "@/lib/utils";
 import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, SCREEN_TITLE } from "@/components/business/ui";
-import { Chip } from "@/components/ui/chip";
+import { PurchaseOpenChip } from "@/components/business/PurchaseOpenChip";
 import { PurchaseListForm } from "@/components/business/PurchaseListForm";
 import { PurchaseAddSheet } from "@/components/business/PurchaseAddSheet";
 import { PurchaseItemSheet } from "@/components/business/PurchaseItemSheet";
@@ -87,7 +87,7 @@ export default function PurchaseListPage() {
 
       <div className="flex items-center gap-3">
         <h1 className={`${SCREEN_TITLE} min-w-0 truncate`}>{list.name}</h1>
-        {list.open_purchase_id && <Chip tone="amber" className="ml-auto shrink-0">Compra en curso</Chip>}
+        {list.open_purchase_id && <PurchaseOpenChip className="ml-auto" />}
       </div>
 
       {list.items.length === 0 ? (
