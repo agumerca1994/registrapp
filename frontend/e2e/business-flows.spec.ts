@@ -890,6 +890,7 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
   const stamp = Date.now();
   const name = `E2E Fernet ${stamp}`;
   const listName = `E2E Distribuidora Sur ${stamp}`;
+  const fresh = `E2E Alfajor ${stamp}`;
   await page.goto("/compras");
   const a = api(request, await tokenOf(page));
   const product = await a.post("/products", { name, kind: "reventa", cost: 1000 });
@@ -899,6 +900,7 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
   const stockOf = async () => Number(((await a.get("/stock")) as { product_id: number; on_hand: string }[])
     .find(l => l.product_id === product.id)?.on_hand ?? 0);
   let expenseId: number | undefined;
+  let createdId: number | undefined;
   try {
     // 1. Iniciar: trae lo de la lista con el costo de cada producto.
     await page.goto(`/compras/${list.id}`);
@@ -907,23 +909,32 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await expect(page.getByLabel(`Costo de ${name}`)).toHaveValue("1.000");
     await page.getByLabel(`Costo de ${name}`).fill("1.100");
     await page.getByLabel("Costo de Bolsas").fill("500");
+    // Lo que ya es un producto entra al stock; lo anotado, sólo si se marca.
+    await expect(page.getByTestId("purchase-line").filter({ hasText: name }).getByText("Suma al stock")).toBeVisible();
+    await page.getByRole("button", { name: "Otra cosa" }).click();
+    await page.getByLabel("Qué es").last().fill(fresh);
+    await page.getByLabel(`Cantidad de ${fresh}`).fill("6");
+    await page.getByLabel(`Costo de ${fresh}`).fill("300");
+    await page.getByTestId("purchase-line").last().getByRole("checkbox", { name: "Agregar al stock de ventas" }).click();
     await page.getByRole("button", { name: "Impuesto o recargo" }).click();
     await page.getByLabel("Concepto", { exact: true }).fill("IVA");
     await page.getByLabel("Monto de IVA").fill("2.982");
-    await expect(page.getByTestId("purchase-total")).toContainText("17.182");
+    await expect(page.getByTestId("purchase-total")).toContainText("18.982");
     await expect(page.getByText("Guardado. Podés salir y seguir después.")).toBeVisible();
 
     // 2. Salir y retomar: queda en curso y con lo cargado.
     await page.goto("/compras");
     await expect(page.getByTestId("purchase-list-row").filter({ hasText: listName })).toContainText("Compra en curso");
     await page.getByTestId("purchase-list-row").filter({ hasText: listName }).click();
+    await expect(page.getByText("Compra en curso")).toBeVisible();
     await page.getByRole("button", { name: "Seguir la compra" }).click();
     await expect(page.getByLabel(`Costo de ${name}`)).toHaveValue("1.100");
-    await expect(page.getByTestId("purchase-total")).toContainText("17.182");
+    await expect(page.getByTestId("purchase-total")).toContainText("18.982");
+    await expect(page.getByTestId("purchase-line").last().getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
 
     // 3. Finalizar: proveedor nuevo, transferencia, la lista queda vacía.
     await page.getByRole("button", { name: "Finalizar compra" }).click();
-    await expect(page.getByTestId("purchase-finish-total")).toContainText("17.182");
+    await expect(page.getByTestId("purchase-finish-total")).toContainText("18.982");
     await page.getByRole("radio", { name: `Registrar a ${listName}` }).click();
     await page.getByRole("radio", { name: "Transferencia" }).click();
     await expect(page.getByRole("switch", { name: "Actualizar el costo" })).toHaveAttribute("aria-checked", "true");
@@ -936,12 +947,19 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
       await a.get(`/expenses/entries?q=${encodeURIComponent(listName)}`);
     const entry = entries.find(e => e.description === listName)!;
     expenseId = entry.id;
-    expect(Number(entry.amount)).toBe(17182);
+    expect(Number(entry.amount)).toBe(18982);
     expect(entry.payment_method).toBe("transferencia");
     expect(entry.payee_id).not.toBeNull();
     expect(await stockOf()).toBe(12);
-    const products: { id: number; cost: string }[] = await a.get("/products");
+    const products: { id: number; name: string; cost: string; kind: string; unit: string }[] = await a.get("/products");
     expect(Number(products.find(p => p.id === product.id)!.cost)).toBe(1100);
+    // Lo marcado se creó como producto de reventa, por unidad, con su costo y su stock.
+    const created = products.find(p => p.name === fresh)!;
+    createdId = created.id;
+    expect([created.kind, created.unit, Number(created.cost)]).toEqual(["reventa", "unidad", 300]);
+    const levels: { product_id: number; on_hand: string }[] = await a.get("/stock");
+    expect(Number(levels.find(l => l.product_id === created.id)?.on_hand)).toBe(6);
+    expect(products.some(p => p.name === "Bolsas")).toBe(false);
     const lists: { id: number; items: unknown[]; open_purchase_id: number | null }[] = await a.get("/purchase-lists");
     const after = lists.find(l => l.id === list.id)!;
     expect(after.items).toEqual([]);
@@ -952,5 +970,6 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     for (const p of payees.filter(p => p.name === listName)) await a.patch(`/payees/${p.id}`, { is_active: false });
     await a.del(`/purchase-lists/${list.id}`);
     await a.patch(`/products/${product.id}`, { is_active: false });
+    if (createdId) await a.patch(`/products/${createdId}`, { is_active: false });
   }
 });

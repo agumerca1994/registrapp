@@ -43,9 +43,11 @@ def upgrade() -> None:
             qty NUMERIC(12, 3),
             unit_cost NUMERIC(14, 2),
             amount NUMERIC(14, 2),
+            add_to_stock BOOLEAN NOT NULL DEFAULT false,
             CONSTRAINT ck_purchase_lines_kind CHECK (kind IN ('item', 'extra'))
         )
     """)
+    op.execute("ALTER TABLE purchase_lines ADD COLUMN IF NOT EXISTS add_to_stock BOOLEAN NOT NULL DEFAULT false")
     op.execute("CREATE INDEX IF NOT EXISTS ix_purchase_lines_tenant_id ON purchase_lines (tenant_id)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_purchase_lines_purchase_id ON purchase_lines (purchase_id)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_purchase_lines_product_id ON purchase_lines (product_id)")

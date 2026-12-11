@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, MoreVertical, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, MoreVertical, Package, Plus, Trash2, X } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
@@ -12,6 +12,7 @@ import { draftNum as num, lineTotal, reloadPurchaseLists, type DraftLine, type P
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { MotionList } from "@/components/ui/motion-list";
 import { DateField, SelectField } from "@/components/ui/form";
+import { Chip } from "@/components/ui/chip";
 import { GLASS_BAR } from "@/components/ui/glass";
 import { GLASS_MENU, GLASS_MENU_ITEM, LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { PurchaseFinishSheet } from "@/components/business/PurchaseFinishSheet";
@@ -25,6 +26,7 @@ function fromLine(l: PurchaseLine): DraftLine {
   return {
     key: newKey(), kind: l.kind, product_id: l.product_id, description: l.description ?? "",
     qtyText: toText(l.qty, 3), costText: toText(l.unit_cost, 2), amountText: toText(l.amount, 2),
+    addToStock: !!l.add_to_stock,
   };
 }
 
@@ -34,6 +36,7 @@ function toBody(lines: DraftLine[]) {
     qty: l.kind === "item" ? num(l.qtyText) : null,
     unit_cost: l.kind === "item" ? num(l.costText) : null,
     amount: l.kind === "extra" ? num(l.amountText) : null,
+    add_to_stock: l.kind === "item" && l.product_id == null && l.addToStock,
   }));
 }
 
@@ -113,7 +116,7 @@ export default function PurchasePage() {
   };
   const remove = (key: string) => { setLines(ls => ls.filter(l => l.key !== key)); touch(); };
   const add = (line: Partial<DraftLine>) => {
-    setLines(ls => [...ls, { key: newKey(), kind: "item", product_id: null, description: "", qtyText: "", costText: "", amountText: "", ...line }]);
+    setLines(ls => [...ls, { key: newKey(), kind: "item", product_id: null, description: "", qtyText: "", costText: "", amountText: "", addToStock: false, ...line }]);
     touch();
   };
 
@@ -187,7 +190,10 @@ export default function PurchasePage() {
             <div key={l.key} data-testid="purchase-line" className="rounded-2xl bg-card border border-border p-3">
               <div className="flex items-center gap-2">
                 {p ? (
-                  <p className="flex-1 min-w-0 font-semibold text-[15.5px] truncate">{p.name}</p>
+                  <div className="flex-1 min-w-0 flex items-center gap-2">
+                    <p className="min-w-0 font-semibold text-[15.5px] truncate">{p.name}</p>
+                    <Chip tone="emerald" className="shrink-0"><Package className="w-3 h-3" /> Suma al stock</Chip>
+                  </div>
                 ) : (
                   <input className={`${SMALL} flex-1 font-semibold`} aria-label="Qué es" placeholder="Qué compraste"
                     maxLength={120} value={l.description} onChange={e => update(l.key, { description: e.target.value })} />
@@ -214,6 +220,21 @@ export default function PurchasePage() {
                   {t === null ? "—" : money(t)}
                 </p>
               </div>
+              {!p && (
+                <button type="button" role="checkbox" aria-checked={l.addToStock} data-no-press
+                  onClick={() => update(l.key, { addToStock: !l.addToStock })}
+                  className="mt-2 -mx-1 px-1 min-h-[40px] w-[calc(100%+0.5rem)] flex items-start gap-2.5 text-left rounded-lg">
+                  <span className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${l.addToStock ? "bg-ink border-ink text-background" : "border-border bg-card"}`}>
+                    {l.addToStock && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[14.5px] font-medium">Agregar al stock de ventas</span>
+                    {l.addToStock && (
+                      <span className="block text-[13px] text-muted-foreground">Al finalizar se crea como producto de reventa, por unidad, con este costo.</span>
+                    )}
+                  </span>
+                </button>
+              )}
             </div>
           );
         })}

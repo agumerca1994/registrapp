@@ -142,4 +142,4 @@ async def finish_purchase(purchase_id: int, body: PurchaseFinishIn, actor: Actor
     done = await purchasing.finish(db, p, user_id=actor.user.id, **body.model_dump())
     await db.commit()
     return PurchaseFinishOut(expense_entry_id=done.expense_entry_id, total=done.total,
-                             updated_costs=done.updated_costs)
+                             updated_costs=done.updated_costs, created_products=done.created_products)
