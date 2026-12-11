@@ -38,6 +38,9 @@ export interface PurchaseLine {
   unit_cost: number | string | null;
   amount: number | string | null;
   add_to_stock?: boolean;
+  /** El nombre (del producto o lo anotado) y su unidad, para mostrarla sin pedir los productos. */
+  name?: string | null;
+  unit?: string | null;
 }
 
 /** Una compra hecha con una lista: en curso (`open`) mientras se edita, `done` al finalizarla. */
@@ -50,6 +53,10 @@ export interface Purchase {
   expense_entry_id: number | null;
   lines: PurchaseLine[];
   total: number | string;
+  invoice_type?: string | null;
+  invoice_number?: string | null;
+  /** "Factura A 0001-00001234", listo para mostrar. */
+  invoice_label?: string | null;
 }
 
 /** Empieza a comprar con una lista, o retoma la compra en curso. */

@@ -588,6 +588,9 @@ class PurchaseLineOut(PurchaseLineIn):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    # Para mostrarla sin pedir los productos: el nombre (del producto o lo anotado) y su unidad.
+    name: str | None = None
+    unit: str | None = None
 
 
 class PurchaseOut(BaseModel):
@@ -599,6 +602,10 @@ class PurchaseOut(BaseModel):
     expense_entry_id: int | None = None
     lines: list[PurchaseLineOut] = []
     total: Decimal
+    invoice_type: str | None = None
+    invoice_number: str | None = None
+    # "Factura A 0001-00001234", listo para mostrar.
+    invoice_label: str | None = None
 
 
 class PurchaseDraftIn(BaseModel):
