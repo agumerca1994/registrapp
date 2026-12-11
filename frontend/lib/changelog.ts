@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.26.0",
+    date: "2026-12-11",
+    notes: [
+      "Egresos: el gasto de una compra muestra el proveedor, cómo pagaste, el comprobante y lo que compraste, como la ficha de una venta.",
+      "Al finalizar una compra volvés a Compras, con todas tus listas.",
+    ],
+  },
+  {
     version: "1.25.7",
     date: "2026-12-11",
     notes: [
