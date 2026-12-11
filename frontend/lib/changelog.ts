@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.22.0",
+    date: "2026-12-11",
+    notes: [
+      "Negocio: nueva sección Compras, en Más. Armá una lista por proveedor o por lugar, sumale productos o lo que necesites, y mandala por WhatsApp.",
+      "Cuando algo se está acabando, \"Reponer\" en Inicio lo anota en su lista con la cantidad que pedís, y deja de avisarte.",
+      "Cada producto recuerda en qué lista se repone; se cambia editando el producto.",
+    ],
+  },
+  {
     version: "1.21.0",
     date: "2026-12-11",
     notes: [
