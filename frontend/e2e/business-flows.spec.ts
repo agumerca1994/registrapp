@@ -941,7 +941,7 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await expect(page.getByTestId("purchase-summary")).toContainText(fresh);
     // El proveedor arranca en el nombre de la lista, a registrar.
     await expect(page.getByTestId("purchase-payee")).toContainText(listName);
-    await expect(page.getByTestId("purchase-payee")).toContainText("Se registra en Proveedores");
+    await expect(page.getByTestId("purchase-payee")).toContainText("Nuevo proveedor");
     await page.getByRole("button", { name: /Datos del comprobante/ }).click();
     await page.getByRole("radio", { name: "Factura A" }).click();
     await page.getByLabel("Punto de venta y número").fill("0001-00001234");

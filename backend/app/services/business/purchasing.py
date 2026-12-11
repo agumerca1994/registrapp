@@ -28,7 +28,7 @@ from app.services.business import products as products_service
 from app.services.business import stock as stock_service
 from app.services.business.common import name_and_key
 from app.services.business.products import assert_owns_product
-from app.services.business.purchases import delete_list
+from app.services.business.purchases import delete_list, rename_list
 
 MAX_LINES = 300
 CATEGORY = "Mercadería"
@@ -285,6 +285,16 @@ async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method:
     if p.list_id is not None:
         pl = await db.get(PurchaseList, p.list_id)
         if pl is not None:
+            # Se eligió un proveedor que ya existía con otro nombre: la lista pasa a
+            # llamarse como él, así la próxima compra lo encuentra solo. Si ya hay
+            # otra lista con ese nombre, queda como estaba.
+            if payee_id is not None and payee is not None and list_action != "delete" and pl.name_key != payee.name_key:
+                taken = await db.scalar(select(PurchaseList.id).where(
+                    PurchaseList.tenant_id == pl.tenant_id, PurchaseList.name_key == payee.name_key,
+                    PurchaseList.id != pl.id))
+                if taken is None:
+                    await rename_list(db, pl, payee.name)
+                    p.list_name = pl.name
             if list_action == "clear":
                 await db.execute(delete(PurchaseListItem).where(PurchaseListItem.list_id == pl.id))
             elif list_action == "delete":

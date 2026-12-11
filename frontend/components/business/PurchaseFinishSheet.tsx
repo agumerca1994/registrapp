@@ -11,6 +11,7 @@ import { draftNum, lineTotal, type DraftLine } from "@/lib/purchases";
 import { useListMotion } from "@/lib/motion";
 import { FIELD, FieldLabel } from "@/components/ui/form";
 import { ChoiceChips } from "@/components/ui/choice-chips";
+import { Chip } from "@/components/ui/chip";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions, SheetSwitch } from "@/components/movimientos/FormSheet";
 import { PayeePicker, payeeChoiceName, type PayeeChoice } from "./PayeePicker";
 import type { Payee } from "./types";
@@ -202,11 +203,14 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
                 className="w-full min-h-[60px] py-2 flex items-center gap-3 text-left">
                 <span className="flex-1 min-w-0">
                   <span className="block text-xs text-muted-foreground">Proveedor</span>
-                  <span className={`block text-[15.5px] font-semibold truncate ${payeeName ? "text-foreground" : "text-muted-foreground"}`}>
-                    {payeeName ?? "Sin proveedor"}
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className={`min-w-0 text-[15.5px] font-semibold truncate ${payeeName ? "text-foreground" : "text-muted-foreground"}`}>
+                      {payeeName ?? "Sin proveedor"}
+                    </span>
+                    {payee && "newName" in payee && <Chip tone="violet" className="shrink-0">Nuevo proveedor</Chip>}
                   </span>
-                  {payee && "newName" in payee && (
-                    <span className="block text-sm text-muted-foreground">Se registra en Proveedores.</span>
+                  {listId && payee && "id" in payee && foldText(payee.name) !== foldText(listName) && (
+                    <span className="block text-sm text-muted-foreground">La lista pasa a llamarse así.</span>
                   )}
                 </span>
                 <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" />
