@@ -979,8 +979,11 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await page.goto(`/expenses?mes=${businessToday().slice(0, 7)}&abrir=${entry.id}`);
     const sheet = page.getByRole("dialog", { name: listName });
     await expect(sheet).toContainText("Transferencia");
-    await expect(sheet).toContainText("Proveedor");
-    await expect(sheet).toContainText("Factura A 0001-00001234");
+    // El proveedor es el título y el comprobante va a su derecha, no en la tarjeta.
+    await expect(sheet.getByRole("heading", { name: listName })).toBeVisible();
+    await expect(sheet).not.toContainText("Proveedor");
+    await expect(sheet).toContainText("Factura A");
+    await expect(sheet).toContainText("0001-00001234");
     await expect(sheet).toContainText(`12 × ${name}`);
     await expect(sheet).toContainText(`6 × ${fresh}`);
     await expect(sheet).toContainText("IVA");

@@ -26,13 +26,15 @@ function BigAmount({ text, positive }: { text: string; positive: boolean }) {
  * La ficha de un movimiento, en Egresos y en Ingresos: primero cuánto y qué, y
  * después sólo lo que agrega algo. La misma hoja de vidrio del + y de "Más".
  */
-export function EntrySheet({ date, time, chips, title, badge, amount, positive = false, onClose, children, footer }: {
+export function EntrySheet({ date, time, chips, title, titleAside, badge, amount, positive = false, onClose, children, footer }: {
   date: string;
   /** La hora, al lado de la fecha (una venta). */
   time?: string;
   /** Chips en la línea de la fecha, a la derecha (cómo se cobró una venta). */
   chips?: React.ReactNode;
   title: string;
+  /** A la derecha del título, en su misma línea (el comprobante de una compra). */
+  titleAside?: React.ReactNode;
   /** Lo que clasifica al movimiento: su categoría, o el tipo de la fuente. */
   badge?: { label: string; color?: string | null };
   amount: string;
@@ -75,7 +77,10 @@ export function EntrySheet({ date, time, chips, title, badge, amount, positive =
                 {chips && <div className="ml-auto flex flex-wrap justify-end gap-1">{chips}</div>}
               </div>
               <div className="mt-2.5"><BigAmount text={amount} positive={positive} /></div>
-              <Dialog.Title className="mt-1.5 text-[19px] font-semibold leading-snug tracking-[-0.01em] text-foreground">{title}</Dialog.Title>
+              <div className="mt-1.5 flex items-start justify-between gap-3">
+                <Dialog.Title className="min-w-0 text-[19px] font-semibold leading-snug tracking-[-0.01em] text-foreground">{title}</Dialog.Title>
+                {titleAside && <div className="shrink-0 pt-0.5 text-right">{titleAside}</div>}
+              </div>
               {showBadge && (
                 <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/70 border border-white/80 px-2.5 py-1 text-[13px] font-medium text-foreground">
                   {badge.color && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: badge.color }} />}
