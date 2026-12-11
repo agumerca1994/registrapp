@@ -138,6 +138,14 @@ function EntryDetailModal({
       badge={{ label: entry.category.name, color: entry.category.color || "#6366f1" }}
       amount={entry.currency === "USD" ? formatUSD(entry.amount) : formatARS(entry.amount)}
       chips={methodChip}
+      titleAside={purchase?.invoice_label ? (
+        <>
+          <span className="block text-[13px] font-medium text-foreground">
+            {purchase.invoice_type ? (["A", "B", "C"].includes(purchase.invoice_type) ? `Factura ${purchase.invoice_type}` : purchase.invoice_type) : "Comprobante"}
+          </span>
+          {purchase.invoice_number && <span className="block text-[13px] tabular-nums text-muted-foreground">{purchase.invoice_number}</span>}
+        </>
+      ) : undefined}
       onClose={onClose}
       footer={entry.recurrence_id && entry.recurrence_status ? (
         // Confirmar también un recurrente de tarjeta desde acá: es el mismo mes.
@@ -149,8 +157,10 @@ function EntryDetailModal({
       ) : actions}
     >
       {isCreditCard && <SheetRow label="Tarjeta">{entry.entity}</SheetRow>}
-      {payeeName && <SheetRow label={business ? "Proveedor" : "Pagado a"}>{payeeName}</SheetRow>}
-      {purchase?.invoice_label && <SheetRow label="Comprobante">{purchase.invoice_label}</SheetRow>}
+      {/* Si el título ya es el proveedor (una compra), no se repite abajo. */}
+      {payeeName && payeeName !== (entry.description || entry.category.name) && (
+        <SheetRow label={business ? "Proveedor" : "Pagado a"}>{payeeName}</SheetRow>
+      )}
       {purchase && purchase.lines.filter(l => l.kind === "item" && Number(l.qty) > 0).map(l => (
         <SheetRow key={l.id} label={l.unit === "kg"
           ? `${Number(l.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg de ${l.name ?? ""}`
@@ -404,7 +414,10 @@ export default function ExpensesPage() {
   const renderRows = (rows: ExpenseEntry[], canSelect = true) => rows.map((entry, i) => {
     const card = entry.payment_method === "tarjeta_credito";
     // La fecha de una compra con tarjeta puede ser de otro mes: es la de la compra.
-    const detail = [entry.description ? entry.category.name : null, card ? entry.entity : null, payeeName(entry.payee_id)]
+    // El proveedor va abajo sólo si no es ya el título (el gasto de una compra se llama como él).
+    const payee = payeeName(entry.payee_id);
+    const detail = [entry.description ? entry.category.name : null, card ? entry.entity : null,
+      payee && payee !== entry.description ? payee : null]
       .filter(Boolean).join(" · ");
     return (
       <LedgerRow key={entry.id}
