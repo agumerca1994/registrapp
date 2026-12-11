@@ -51,6 +51,8 @@ export interface Product {
   color?: string | null;
   /** Sube con cada foto nueva; null = sin foto. Ver `lib/product-photo.ts`. */
   photo_rev?: number | null;
+  /** La lista de compras donde se repone (la última elegida). Ver `lib/purchases.ts`. */
+  purchase_list_id?: number | null;
   is_active: boolean;
 }
 

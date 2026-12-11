@@ -13,7 +13,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 import { cn, formatUSD } from "@/lib/utils";
-import { ArrowDownUp, ArrowLeftRight, BarChart3, CalendarDays, Contact, CreditCard, Landmark, LayoutDashboard, MoreHorizontal, Package, Plus, Settings, ShoppingBag, Tag, Target, TrendingDown, TrendingUp, NotebookPen, Users2 } from "lucide-react";
+import { ArrowDownUp, ArrowLeftRight, BarChart3, CalendarDays, Contact, CreditCard, Landmark, LayoutDashboard, MoreHorizontal, Package, Plus, Settings, ShoppingBag, ShoppingCart, Tag, Target, TrendingDown, TrendingUp, NotebookPen, Users2 } from "lucide-react";
 import { isBusiness, isEmployee } from "@/lib/account";
 import { features } from "@/lib/features";
 import { AddSheet } from "@/components/layout/AddSheet";
@@ -62,6 +62,7 @@ const BUSINESS_NAV: NavItem[] = [
   { href: "/productos", label: "Productos", icon: Package },
   { href: "/cuentas", label: "Cuentas corrientes", short: "Cuentas", icon: NotebookPen },
   { href: "/precios", label: "Precios", icon: Tag },
+  { href: "/compras", label: "Compras", icon: ShoppingCart },
   { href: "/proveedores", label: "Proveedores y empleados", short: "Proveedores", icon: Contact },
   // Apagadas por flag: a un comercio no le sirven (lib/features.ts).
   ...(features.businessCards ? [{ href: "/tarjetas", label: "Tarjetas", icon: CreditCard }] : []),
@@ -200,6 +201,7 @@ const MORE_HINTS: Record<string, string> = {
   "/proveedores": "A quién le pagás",
   "/cuentas": "Fiados y a cuenta",
   "/precios": "Listas y márgenes",
+  "/compras": "Qué hay que reponer",
   "/tarjetas": "Resúmenes y cuotas",
   "/expenses": "Lo que pagaste",
 };

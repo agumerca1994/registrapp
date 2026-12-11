@@ -34,6 +34,8 @@ export interface StockLevel {
   on_hand: number | string;
   min_stock: number | string | null;
   alert: "negativo" | "bajo" | null;
+  kind?: "reventa" | "elaborado";
+  purchase_list_id?: number | null;
 }
 
 export interface StockMovement {

@@ -106,6 +106,9 @@ class Product(Base):
     # Sube con cada foto nueva (NULL = sin foto). Va en la URL de la foto, así el
     # navegador la guarda para siempre y una foto nueva es otra dirección.
     photo_rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # La lista de compras donde se repone (la última que se eligió para él).
+    purchase_list_id: Mapped[int | None] = mapped_column(
+        ForeignKey("purchase_lists.id", ondelete="SET NULL"), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -440,5 +443,44 @@ class CustomerPayment(Base):
     method: Mapped[str] = mapped_column(String(20))
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
     client_ref: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class PurchaseList(Base):
+    """Una lista de compras: lo que se le va a pedir a un proveedor o comprar en
+    un lugar. Queda siempre: se pide, se vacía y se vuelve a llenar."""
+    __tablename__ = "purchase_lists"
+    __table_args__ = (UniqueConstraint("tenant_id", "name_key", name="uq_purchase_lists_tenant_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    name_key: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class PurchaseListItem(Base):
+    """Un renglón de la lista: un producto, o algo que no se vende (un insumo:
+    harina, bolsas), con la cantidad a pedir. Un producto va una vez por lista."""
+    __tablename__ = "purchase_list_items"
+    __table_args__ = (
+        CheckConstraint("product_id IS NOT NULL OR description IS NOT NULL", name="ck_purchase_items_what"),
+        CheckConstraint("qty IS NULL OR qty > 0", name="ck_purchase_items_qty"),
+        Index(
+            "uq_purchase_items_list_product", "list_id", "product_id", unique=True,
+            postgresql_where=text("product_id IS NOT NULL"), sqlite_where=text("product_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    list_id: Mapped[int] = mapped_column(ForeignKey("purchase_lists.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=True, index=True)
+    description: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

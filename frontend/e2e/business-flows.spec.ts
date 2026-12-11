@@ -814,3 +814,74 @@ test("vender algo que no es un producto sugiere agregarlo", async ({ page, reque
     if (productId) await a.patch(`/products/${productId}`, { is_active: false });
   }
 });
+
+test("compras: reponer lo que se acaba lo lleva a una lista, deja de avisar y la lista se manda por WhatsApp", async ({ page, request }) => {
+  const stamp = Date.now();
+  const name = `E2E Gaseosa ${stamp}`;
+  const first = `E2E Mayorista ${stamp}`;
+  const second = `E2E Almacén ${stamp}`;
+  await page.goto("/compras");
+  const a = api(request, await tokenOf(page));
+  // Sin listas viejas: el primer "Reponer" ofrece sólo crear una.
+  for (const l of await a.get("/purchase-lists")) await a.del(`/purchase-lists/${l.id}`);
+  const product = await a.post("/products", { name, kind: "reventa", cost: 800 });
+  await a.patch(`/products/${product.id}`, { min_stock: 5 });
+  await a.post("/stock/movements", { product_id: product.id, kind: "compra", qty: 2, movement_date: businessToday() });
+  const [y, m] = businessToday().split("-").map(Number);
+  const alerted = async () => ((await a.get(`/business/summary/${y}/${m}`)).stock_alerts as { product_id: number }[])
+    .some(s => s.product_id === product.id);
+  try {
+    expect(await alerted()).toBe(true);
+
+    // 1. Reponer: cuánto y una lista nueva.
+    await page.reload();
+    const running = page.locator("section").filter({ hasText: "Se está acabando" }).locator("div").filter({ hasText: name }).last();
+    await running.getByRole("button", { name: "Reponer" }).click();
+    await page.getByLabel("Cuántas pedís").fill("12");
+    await page.getByLabel("Nombre de la lista").fill(first);
+    await page.getByRole("button", { name: "Crear lista y agregar" }).click();
+    await expect(page.getByTestId("purchase-list-row").filter({ hasText: first })).toContainText(name);
+
+    let lists: { id: number; name: string; items: { product_id: number | null; description: string | null; qty: string | null }[] }[] = await a.get("/purchase-lists");
+    const one = lists.find(l => l.name === first)!;
+    expect(one.items).toEqual([expect.objectContaining({ product_id: product.id, qty: "12.000" })]);
+    // Está en una lista: Inicio deja de avisar.
+    expect(await alerted()).toBe(false);
+
+    // 2. Algo que no es un producto.
+    await page.getByTestId("purchase-list-row").filter({ hasText: first }).click();
+    await expect(page.getByTestId("purchase-item").filter({ hasText: name })).toContainText("12");
+    await page.getByRole("button", { name: "Anotar otra cosa" }).click();
+    await page.getByLabel("Qué hay que comprar").fill("Bolsas");
+    await page.getByRole("button", { name: `Agregar a ${first}` }).click();
+    await expect(page.getByTestId("purchase-item").filter({ hasText: "Bolsas" })).toBeVisible();
+
+    // 3. Mandarla por WhatsApp.
+    await page.evaluate(() => { (window as unknown as { __opened: string[] }).__opened = []; window.open = (u?: string | URL) => { (window as unknown as { __opened: string[] }).__opened.push(String(u)); return null; }; });
+    await page.getByRole("button", { name: "Mandar por WhatsApp" }).click();
+    const opened = decodeURIComponent(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened[0]));
+    expect(opened).toContain("https://wa.me/?text=");
+    expect(opened).toContain(`• 12 ${name}`);
+    expect(opened).toContain("• Bolsas");
+
+    // 4. Desde otra lista: ya está en la primera, se pasa.
+    const other = await a.post("/purchase-lists", { name: second });
+    await page.goto(`/compras/${other.id}`);
+    await page.getByRole("button", { name: "Agregar productos" }).click();
+    await page.getByTestId("purchase-pick").filter({ hasText: name }).click();
+    await expect(page.getByText(`Ya está en ${first}.`)).toBeVisible();
+    await page.getByRole("radio", { name: `Pasarlo a ${second}` }).click();
+    await page.getByRole("button", { name: `Agregar a ${second}` }).click();
+    await page.getByRole("button", { name: "Listo" }).click();
+    await expect(page.getByTestId("purchase-item").filter({ hasText: name })).toBeVisible();
+
+    lists = await a.get("/purchase-lists");
+    expect(lists.find(l => l.name === first)!.items.map(i => i.description)).toEqual(["Bolsas"]);
+    expect(lists.find(l => l.name === second)!.items.map(i => i.product_id)).toEqual([product.id]);
+    const products: { id: number; purchase_list_id: number | null }[] = await a.get("/products");
+    expect(products.find(p => p.id === product.id)!.purchase_list_id).toBe(other.id);
+  } finally {
+    for (const l of await a.get("/purchase-lists")) await a.del(`/purchase-lists/${l.id}`);
+    await a.patch(`/products/${product.id}`, { is_active: false });
+  }
+});
