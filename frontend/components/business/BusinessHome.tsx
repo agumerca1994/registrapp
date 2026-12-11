@@ -21,7 +21,7 @@ import { MonthPill } from "@/components/dashboard/MonthPill";
 import type { BreakdownRow } from "@/components/dashboard/BreakdownBarsCard";
 import { BreakdownStrip } from "@/components/movimientos/BreakdownStrip";
 import ProductTour from "@/components/ProductTour";
-import { homeIntroSteps } from "@/components/business/tours";
+import { homeFirstSaleSteps, homeIntroSteps } from "@/components/business/tours";
 import { BlockFigure, LoadError, SECTION_TITLE } from "@/components/business/ui";
 import { GlassEye, HOME_BLOCK, HOME_BLOCK_TOP } from "@/components/ui/glass";
 import { SaleRow } from "@/components/sales/SaleRow";
@@ -294,6 +294,9 @@ export default function BusinessHome() {
   const [products, setProducts] = useState<Product[]>([]);
   const [showDetail, setShowDetail] = useState(false);
   const [reorder, setReorder] = useState<Product | null>(null);
+  // La primera venta, cargada desde la bienvenida: Inicio aparece por primera vez
+  // con datos y la guía lo explica, aunque este navegador ya la haya visto.
+  const [firstSale, setFirstSale] = useState<{ today: boolean } | null>(null);
   const reaccionar = useReaccion();
 
   useEffect(() => {
@@ -336,7 +339,10 @@ export default function BusinessHome() {
   const dayHasAny = !!day && (day.tickets.length > 0 || !!day.close);
 
   const hasStock = alerts.length > 0 || (day?.warnings.length ?? 0) > 0;
-  const steps = useMemo(() => homeIntroSteps({ hasStock }), [hasStock]);
+  const steps = useMemo(
+    () => firstSale ? homeFirstSaleSteps(firstSale) : homeIntroSteps({ hasStock }),
+    [hasStock, firstSale],
+  );
   // Una pantalla vacía no lleva guía: queda para cuando haya algo que mostrar.
   const tourReady = !!data && !!day && (dayHasAny || !emptyMonth);
 
@@ -345,13 +351,13 @@ export default function BusinessHome() {
   if (data && data.has_sales === false && emptyMonth && day && !dayHasAny && year === now.getFullYear() && month === now.getMonth() + 1) {
     return (
       <BusinessWelcome tenantName={appUser?.tenant_name || "Tu negocio"} today={today} products={products}
-        onChanged={() => { loadDay(); setMonthTry(n => n + 1); }} />
+        onChanged={day => { setFirstSale({ today: day === today }); loadDay(); setMonthTry(n => n + 1); }} />
     );
   }
 
   return (
     <div className="space-y-4 md:space-y-6 md:pb-16">
-      {tourReady && <ProductTour tourId="home-intro" steps={steps} />}
+      {tourReady && <ProductTour key={firstSale ? "first" : "intro"} tourId="home-intro" steps={steps} force={!!firstSale} />}
 
       <section className={HOME_BLOCK} style={HOME_BLOCK_TOP}>
         <header className="flex items-end justify-between gap-3 px-1.5">
