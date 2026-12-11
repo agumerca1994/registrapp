@@ -935,11 +935,21 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     // 3. Finalizar: proveedor nuevo, transferencia, la lista queda vacía.
     await page.getByRole("button", { name: "Finalizar compra" }).click();
     await expect(page.getByTestId("purchase-finish-total")).toContainText("18.982");
-    await page.getByRole("radio", { name: `Registrar a ${listName}` }).click();
-    await page.getByRole("radio", { name: "Transferencia" }).click();
-    await expect(page.getByRole("switch", { name: "Actualizar el costo" })).toHaveAttribute("aria-checked", "true");
-    await page.getByRole("radio", { name: "Vaciarla" }).click();
-    await page.getByRole("button", { name: "Finalizar compra" }).last().click();
+    // El detalle está cerrado: sólo el total, y se abre si se quiere.
+    await expect(page.getByTestId("purchase-summary")).not.toContainText(fresh);
+    await page.getByRole("button", { name: "Ver detalle" }).click();
+    await expect(page.getByTestId("purchase-summary")).toContainText(fresh);
+    // El proveedor arranca en el nombre de la lista, a registrar.
+    await expect(page.getByTestId("purchase-payee")).toContainText(listName);
+    await expect(page.getByTestId("purchase-payee")).toContainText("Se registra en Proveedores");
+    await page.getByRole("button", { name: /Datos del comprobante/ }).click();
+    await page.getByRole("radio", { name: "Factura A" }).click();
+    await page.getByLabel("Punto de venta y número").fill("0001-00001234");
+    // Sin actualizar el costo: queda propuesto en Productos.
+    await page.getByRole("switch", { name: "Actualizar el costo" }).click();
+    await page.getByRole("button", { name: "Elegir cómo pagaste" }).click();
+    await page.getByTestId("purchase-methods").getByRole("button", { name: "Transferencia" }).click();
+    await page.getByTestId("purchase-list-actions").getByRole("button", { name: /Vaciarla/ }).click();
     await expect(page).toHaveURL(new RegExp(`/compras/${list.id}$`));
     await expect(page.getByRole("button", { name: "Iniciar compra" })).toBeVisible();
 
@@ -950,9 +960,13 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     expect(Number(entry.amount)).toBe(18982);
     expect(entry.payment_method).toBe("transferencia");
     expect(entry.payee_id).not.toBeNull();
+    expect((entry as unknown as { notes: string }).notes).toContain("Factura A 0001-00001234");
+    // El costo que no se actualizó aparece para revisar en Productos.
+    await page.goto("/productos");
+    await expect(page.getByTestId("cost-suggestions")).toBeVisible();
     expect(await stockOf()).toBe(12);
     const products: { id: number; name: string; cost: string; kind: string; unit: string }[] = await a.get("/products");
-    expect(Number(products.find(p => p.id === product.id)!.cost)).toBe(1100);
+    expect(Number(products.find(p => p.id === product.id)!.cost)).toBe(1000);
     // Lo marcado se creó como producto de reventa, por unidad, con su costo y su stock.
     const created = products.find(p => p.name === fresh)!;
     createdId = created.id;

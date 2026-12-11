@@ -18,6 +18,7 @@ import { productsIntroSteps } from "@/components/business/tours";
 import { EmptyState, LoadError, SCREEN_TITLE } from "@/components/business/ui";
 import { ProductFormModal, PRODUCT_KIND_LABELS, UNIT_LABELS } from "@/components/business/ProductFormModal";
 import { StockInForm } from "@/components/business/StockInForm";
+import { CostSuggestionsNotice } from "@/components/business/CostSuggestionsSheet";
 import { ProductThumb } from "@/components/business/ProductPhoto";
 import { StockMovementModal } from "@/components/business/StockMovementModal";
 import { StockHistoryModal } from "@/components/business/StockHistoryModal";
@@ -155,6 +156,10 @@ export default function ProductosPage() {
           </button>
         )}
       </div>
+
+      {canEdit && !loading && !loadError && active.length > 0 && (
+        <CostSuggestionsNotice onChanged={() => { void load(); }} />
+      )}
 
       {!loading && !loadError && active.length > 0 && (
         <FilterBar>

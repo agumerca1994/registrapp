@@ -214,3 +214,18 @@ async def test_free_items_marked_add_to_stock_become_resale_products(db):
     levels = await stock.on_hand(db, 1, [alfajor.id, old.id])
     assert levels[alfajor.id] == D(24) and levels[old.id] == D(10)
     assert await db.scalar(select(Product).where(Product.name == "Bolsas")) is None
+
+
+async def test_the_invoice_is_optional_and_lands_in_the_expense_notes(db):
+    coca, norte = await _list_with_coca(db)
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchasing.save_draft(db, p, purchase_date=None, lines=[LineIn(product_id=coca.id, qty=D(6), unit_cost=D(1000))])
+    with pytest.raises(HTTPException):
+        await purchasing.finish(db, p, user_id=1, payment_method="efectivo", invoice_type="Z")
+    done = await purchasing.finish(db, p, user_id=1, payment_method="efectivo",
+                                   invoice_type="A", invoice_number=" 0001-00001234 ")
+    assert (p.invoice_type, p.invoice_number) == ("A", "0001-00001234")
+    entry = await db.get(ExpenseEntry, done.expense_entry_id)
+    assert entry.notes == "Factura A 0001-00001234 · 6 Coca-Cola"
+    assert purchasing.invoice_label("Ticket", None) == "Ticket"
+    assert purchasing.invoice_label(None, None) is None

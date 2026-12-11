@@ -25,9 +25,13 @@ def upgrade() -> None:
             expense_entry_id INTEGER REFERENCES expense_entries(id) ON DELETE SET NULL,
             created_at TIMESTAMP NOT NULL DEFAULT now(),
             finished_at TIMESTAMP,
+            invoice_type VARCHAR(12),
+            invoice_number VARCHAR(30),
             CONSTRAINT ck_purchases_status CHECK (status IN ('open', 'done'))
         )
     """)
+    op.execute("ALTER TABLE purchases ADD COLUMN IF NOT EXISTS invoice_type VARCHAR(12)")
+    op.execute("ALTER TABLE purchases ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(30)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_purchases_tenant_id ON purchases (tenant_id)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_purchases_list_id ON purchases (list_id)")
     op.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_purchases_open_list ON purchases (list_id) WHERE status = 'open'")
