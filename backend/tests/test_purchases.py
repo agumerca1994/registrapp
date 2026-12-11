@@ -229,3 +229,21 @@ async def test_the_invoice_is_optional_and_lands_in_the_expense_notes(db):
     assert entry.notes == "Factura A 0001-00001234 · 6 Coca-Cola"
     assert purchasing.invoice_label("Ticket", None) == "Ticket"
     assert purchasing.invoice_label(None, None) is None
+
+
+async def test_an_existing_payee_with_another_name_renames_the_list(db):
+    from app.services.business import payees as payees_service
+    coca, norte = await _list_with_coca(db)
+    dist = await payees_service.create_payee(db, 1, name="Distribuidora del Norte SA", kind="proveedor")
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchasing.save_draft(db, p, purchase_date=None, lines=[LineIn(product_id=coca.id, qty=D(6), unit_cost=D(1000))])
+    await purchasing.finish(db, p, user_id=1, payment_method="efectivo", payee_id=dist.id)
+    assert norte.name == "Distribuidora del Norte SA" and p.list_name == norte.name
+
+    # Un proveedor nuevo con el nombre de la lista no la renombra; si otra lista ya
+    # se llama como el proveedor elegido, tampoco.
+    otra = await purchases.create_list(db, 1, "Almacén")
+    await purchases.add_item(db, otra, product_id=coca.id, qty=D(1), move=False)
+    p2 = await purchasing.start(db, otra, user_id=1)
+    await purchasing.finish(db, p2, user_id=1, payment_method="efectivo", payee_id=dist.id)
+    assert otra.name == "Almacén"
