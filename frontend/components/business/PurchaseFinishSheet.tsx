@@ -300,7 +300,6 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
                 </button>
               ))}
             </div>
-            <p className="px-1.5 text-sm text-muted-foreground">Con tarjeta de crédito, cargá el gasto en Egresos y el stock a mano.</p>
             {error && !listId && <p role="alert" className="px-1.5 text-sm text-destructive">{error}</p>}
           </div>
         </FormSheet>
