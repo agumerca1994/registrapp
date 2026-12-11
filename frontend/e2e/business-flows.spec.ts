@@ -145,7 +145,7 @@ test("producto → venta → dos ventas a la vez → cierre → Inicio", async (
     // Cobrar pregunta cómo te pagaron: un toque en el medio guarda la venta.
     await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
     await expect(page.getByRole("heading", { name: "Nueva venta" })).toHaveCount(0);
-    await expect(page.getByTestId("sale-row").filter({ hasText: `2 × E2E Empanada ${stamp}` })).toBeVisible();
+    await expect(page.getByTestId("sale-row").filter({ hasText: `E2E Empanada ${stamp} ×2` })).toBeVisible();
 
     // 2. Dos ventas a la vez contra Postgres: el ingreso del día no se pisa.
     await Promise.all([
@@ -163,7 +163,10 @@ test("producto → venta → dos ventas a la vez → cierre → Inicio", async (
     await page.getByRole("button", { name: "Cerrar el día" }).click();
     await expect(page.getByLabel("Contado en Efectivo")).toHaveValue("4.000");
     await page.getByLabel("Contado en Efectivo").fill("4.500");
-    await expect(page.getByText(/sin ticket/)).toBeVisible();
+    // Contar de más no muestra "sin ticket" en el medio (sólo lo que falta se avisa).
+    const closeSheet = page.getByRole("dialog", { name: /^Cierre/ });
+    await expect(closeSheet.getByText("Total contado")).toBeVisible();
+    await expect(closeSheet.getByText(/sin ticket/)).toHaveCount(0);
     await page.getByRole("button", { name: "Cerrar el día" }).last().click();
     await expect(page.getByText("Cerrado", { exact: true })).toBeVisible();
     const summary: { total: string } = await a.get(`/sales/day/${day}`);
@@ -216,6 +219,7 @@ test("stock: producción → una venta resta → conteo → una compra suma", as
     await page.getByRole("dialog", { name: `E2E Milanesa ${stamp}` }).getByRole("button", { name: "Ajustar" }).click();
     await page.getByLabel("Cuántas quedan").fill("25");
     await page.getByRole("button", { name: "Guardar" }).click();
+    await page.getByRole("button", { name: "Ahora no" }).click();
     // Al guardar vuelve la ficha, con el stock nuevo.
     await expect(page.getByTestId("product-stock")).toContainText("25");
     await page.getByRole("button", { name: "Cerrar" }).click();
@@ -525,7 +529,7 @@ test("por kilo: se crea vendiéndose por kilo, la producción y el stock van en 
     await page.getByLabel(`Kilos de ${name}`).fill("0,5");
     await page.getByRole("button", { name: /^Cobrar/ }).click();
     await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
-    await expect(page.getByTestId("sale-row").filter({ hasText: `0,5 kg de ${name}` })).toBeVisible();
+    await expect(page.getByTestId("sale-row").filter({ hasText: `${name} 0,5 kg` })).toBeVisible();
     const sale: { total: string } = await a.get(`/sales/day/${day}`);
     expect(Number(sale.total)).toBe(4000);
 
@@ -725,5 +729,88 @@ test("cuenta corriente: una venta a cuenta se cobra después en Cuentas corrient
     }
     if (made.sale) await a.del(`/sales/${made.sale}`);
     if (made.customer) await a.patch(`/customers/${made.customer}`, { is_active: false });
+  }
+});
+
+test("nueva venta: el total se escribe hasta que lo vendido tiene precio; después es la suma", async ({ page }) => {
+  await page.goto("/ventas?nueva=1");
+  const total = page.getByLabel("Total cobrado");
+  await total.fill("999");
+  await page.getByRole("button", { name: "Anotar qué vendiste" }).click();
+  await page.getByLabel("Descripción").fill("Algo suelto");
+  await expect(total).toHaveValue("999"); // sin precio, lo anotado queda
+  await page.getByLabel("Monto unitario").fill("1.500");
+  await expect(total).toHaveValue("1.500");
+  await expect(total).not.toBeEditable();
+  await expect(page.getByText("La suma de lo que vendiste.")).toBeVisible();
+});
+
+test("vender algo que no es un producto sugiere agregarlo", async ({ page, request }) => {
+  const name = `E2E Suelto ${Date.now()}`;
+  const day = businessToday();
+  await page.goto("/ventas");
+  const a = api(request, await tokenOf(page));
+  await clearDay(a, day);
+  let productId: number | undefined;
+  const card = page.getByRole("region", { name: "Producto sugerido" }).filter({ hasText: name });
+  try {
+    // La venta cargada en Ventas ya muestra la sugerencia ahí mismo.
+    await page.goto("/ventas?nueva=1");
+    await page.getByRole("button", { name: "Anotar qué vendiste" }).click();
+    await page.getByLabel("Descripción").fill(name);
+    await page.getByLabel("Monto unitario").fill("1.500");
+    await page.getByRole("button", { name: /^Cobrar/ }).click();
+    await page.getByTestId("charge-methods").getByRole("button", { name: "Efectivo" }).click();
+    await expect(card).toBeVisible();
+    await expect(card).not.toContainText("$");
+
+    // "Ahora no" vale hasta que se vuelva a vender.
+    await card.getByRole("button", { name: "Ahora no" }).click();
+    await page.goto("/dashboard");
+    await expect(page.getByText("Las de hoy")).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await a.post("/sales", {
+      sale_date: day, lines: [{ description: name, qty: 1, unit_price: 1500 }],
+      payments: [{ method: "efectivo", amount: 1500 }],
+    });
+    await page.reload();
+
+    // El alta se abre con el nombre puesto; el precio lo completa la persona.
+    await card.getByRole("button", { name: "Agregar" }).click();
+    await expect(page.getByLabel("Nombre", { exact: true })).toHaveValue(name);
+    await page.getByLabel(/^Precio de venta/).last().fill("1.500");
+    await page.getByRole("button", { name: "Crear", exact: true }).click();
+    // El paso que sigue: cuánto hay.
+    await expect(page.getByRole("heading", { name: "¿Cuánto hay?" })).toBeVisible();
+    await page.getByLabel(/^Cuánt.s quedan/).fill("12");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    // La primera vez que se ajusta, ofrece el aviso de que se está acabando.
+    await page.getByLabel("Avisame cuando queden").fill("3");
+    await page.getByRole("button", { name: "Avisame", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    const products: { id: number; name: string; sale_price: string }[] = await a.get("/products");
+    const made = products.find(p => p.name === name);
+    productId = made?.id;
+    expect(Number(made?.sale_price)).toBe(1500);
+    await expect.poll(async () => {
+      const levels: { product_id: number; on_hand: string }[] = await a.get("/stock");
+      return Number(levels.find(l => l.product_id === productId)?.on_hand);
+    }).toBe(12);
+    const after: { id: number; min_stock: string | null }[] = await a.get("/products");
+    expect(Number(after.find(p => p.id === productId)?.min_stock)).toBe(3);
+    // El mínimo se cambia (o se pone) después, editando el producto.
+    await page.goto("/productos");
+    await page.getByText(name).first().click();
+    await page.getByRole("dialog", { name }).getByRole("button", { name: "Editar" }).click();
+    await expect(page.getByLabel("Avisame cuando queden")).toHaveValue("3");
+    await page.getByLabel("Avisame cuando queden").fill("5");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect.poll(async () => {
+      const list: { id: number; min_stock: string | null }[] = await a.get("/products");
+      return Number(list.find(p => p.id === productId)?.min_stock);
+    }).toBe(5);
+  } finally {
+    await clearDay(a, day);
+    if (productId) await a.patch(`/products/${productId}`, { is_active: false });
   }
 });

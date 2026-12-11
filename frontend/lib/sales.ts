@@ -5,9 +5,10 @@
  * los datos y muestra el primer error que devuelve `validateSale`.
  *
  * La regla que manda: **lo cobrado es la verdad de la plata, no las líneas.**
- * El total arranca en lo que suman los productos y sigue a las líneas hasta
- * que la persona lo toca (un descuento, un redondeo); de ahí en más manda lo
- * que escribió. Los pagos se arman desde ese total.
+ * Sin nada con precio, el total se escribe a mano. Apenas lo vendido tiene
+ * precio, el total es la suma y no se edita (pedido del usuario, 2026-12-11);
+ * una venta guardada con otro total lo conserva hasta que se cambien sus
+ * líneas. Los pagos se arman desde ese total.
  */
 import { parseAmount } from "@/lib/utils";
 import { fromCents, toCents } from "@/lib/split";
@@ -269,14 +270,16 @@ export function buildSaleBody(d: SaleDraft) {
   };
 }
 
-/** "3 × Empanada, 1 × Coca-Cola" — o "Venta rápida" si no tiene detalle. */
+/** Lo vendido, corto: "Empanada ×3, Coca". Una unidad es el nombre solo; con más
+ *  de tres cosas, las dos primeras y cuántas más. Vacío si la venta no tiene detalle. */
 export function saleSummary(sale: Sale, products: Product[]): string {
-  if (!sale.lines.length) return "Venta rápida";
-  return sale.lines.map(l => {
-    const name = l.product_id ? products.find(p => p.id === l.product_id)?.name ?? "Producto" : l.description;
+  const items = sale.lines.map(l => {
     const product = l.product_id ? products.find(p => p.id === l.product_id) : undefined;
+    const name = l.product_id ? product?.name ?? "Producto" : l.description;
     const qty = Number(l.qty);
-    if (product?.unit === "kg") return `${fmtQty(qty)} kg de ${name}`;
-    return `${Number.isInteger(qty) ? qty : qty.toLocaleString("es-AR")} × ${name}`;
-  }).join(", ");
+    if (product?.unit === "kg") return `${name} ${fmtQty(qty)} kg`;
+    return qty === 1 ? `${name}` : `${name} ×${qty.toLocaleString("es-AR")}`;
+  });
+  if (items.length <= 3) return items.join(", ");
+  return `${items.slice(0, 2).join(", ")} y ${items.length - 2} más`;
 }

@@ -12,7 +12,7 @@ from app.models.tenant import Tenant
 from app.models.user import UserRole
 from app.schemas.business import SaleLineIn, SalePaymentIn
 from app.services import wa_bot
-from app.services.business import payees, products, sales, stock
+from app.services.business import price_lists, payees, products, sales, stock
 from app.services.clock import business_today
 from app.services.wa_bot import InboundMessage
 
@@ -38,6 +38,7 @@ async def _rotiseria(db):
         db, 1, name="Empanada de carne", kind="elaborado", cost=D(1500), track_stock=True,
     )
     coca = await products.create_product(db, 1, name="Coca-Cola", kind="reventa", cost=D(2500))
+    await price_lists.create_list(db, 1, name="Mostrador")  # al costo: el precio de estos casos
     return empanada, coca
 
 

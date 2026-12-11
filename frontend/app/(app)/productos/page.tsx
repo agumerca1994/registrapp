@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ChevronDown, Plus, ScanBarcode } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -48,7 +47,6 @@ export default function ProductosPage() {
   const reaccionar = useReaccion();
   // Un empleado lleva el stock (producción, conteos, merma) pero no arma el
   // catálogo: crear y editar productos es del dueño y los socios.
-  const router = useRouter();
   const { appUser } = useAuth();
   const canEdit = !isEmployee(appUser);
   const [products, setProducts] = useState<Product[]>([]);
@@ -83,11 +81,6 @@ export default function ProductosPage() {
     load().catch(() => setLoadError(true)).finally(() => setLoading(false));
   };
   useEffect(() => {
-    // `?produccion=1` es el acceso "Producción" de Inicio: lo mismo que el +.
-    if (new URLSearchParams(window.location.search).get("produccion") === "1") {
-      setStockIn({});
-      router.replace("/productos");
-    }
     retry();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

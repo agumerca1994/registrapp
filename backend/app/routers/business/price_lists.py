@@ -21,9 +21,7 @@ async def list_price_lists(
     actor: Actor = Depends(get_staff_user),
     db: AsyncSession = Depends(get_db),
 ):
-    lists = await service.list_lists(db, actor.user.tenant_id, include_inactive=include_inactive)
-    await db.commit()  # la "General" se crea la primera vez que se piden
-    return lists
+    return await service.list_lists(db, actor.user.tenant_id, include_inactive=include_inactive)
 
 
 @router.post("", response_model=PriceListOut, status_code=status.HTTP_201_CREATED)

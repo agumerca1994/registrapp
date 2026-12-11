@@ -20,7 +20,7 @@ export function ClosePanel({ summary, href, onClick, ...rest }: {
   const hasTickets = summary.tickets.length > 0;
   const diff = Math.round((Number(summary.counted_total ?? 0) - Number(summary.ticketed_total)) * 100) / 100;
   const text = !closed
-    ? hasTickets ? "Al terminar, contá la caja. Se precarga con las ventas." : "¿No cargás venta por venta? Cerralo con lo que hay en la caja."
+    ? hasTickets ? "Cerrá el día contando cuánto hay en la caja." : "¿No cargás venta por venta? Cerralo con lo que hay en la caja."
     : !hasTickets ? "Sin ventas cargadas: el día suma lo contado."
     : diff > 0 ? `${formatARSRound(diff)} sin ticket.`
     : diff < 0 ? `Falta ${formatARSRound(-diff)} contra las ventas.`
@@ -30,7 +30,7 @@ export function ClosePanel({ summary, href, onClick, ...rest }: {
   return (
     <div {...rest} className={`${GLASS} flex items-center gap-3 pl-4 pr-2.5 py-2.5`}>
       <div className="min-w-0 flex-1">
-        <p className="text-[17px] font-medium leading-tight tracking-[-0.02em]">{closed ? "Cerrado" : "Sin cerrar"}</p>
+        <p className="text-[17px] font-medium leading-tight tracking-[-0.02em]">{closed ? "Cerrado" : "Caja"}</p>
         <p className="mt-0.5 text-[13.5px] leading-snug text-white/90">{text}</p>
       </div>
       {href

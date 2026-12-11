@@ -15,13 +15,15 @@ const EXAMPLE_COST = 1000;
  * y a cuánto se redondea hacia arriba. Un ejemplo con costo $1.000 muestra la
  * regla en pesos, que es como se piensa en el mostrador.
  */
-export function PriceListForm({ list, onSaved, onClose }: {
+export function PriceListForm({ list, first, onSaved, onClose }: {
   list?: PriceList;
+  /** La primera del negocio: nace predeterminada, y se explica para qué es. */
+  first?: boolean;
   onSaved: (l: PriceList) => void | Promise<void>;
   onClose: () => void;
 }) {
   const editing = !!list;
-  const [name, setName] = useState(list?.name ?? "");
+  const [name, setName] = useState(list?.name ?? (first ? "Mostrador" : ""));
   const [markup, setMarkup] = useState(list ? Number(list.markup_pct).toLocaleString("es-AR") : "");
   const [rounding, setRounding] = useState(String(list?.rounding ?? 0));
   const [isDefault, setIsDefault] = useState(list?.is_default ?? false);
@@ -47,12 +49,17 @@ export function PriceListForm({ list, onSaved, onClose }: {
   };
 
   return (
-    <FormSheet title={editing ? "Editar lista" : "Nueva lista de precios"} onClose={onClose}>
+    <FormSheet title={editing ? "Editar lista" : first ? "Tu primera lista de precios" : "Nueva lista de precios"} onClose={onClose}>
       <form onSubmit={e => { e.preventDefault(); save(); }} className={FORM_SHEET_FORM}>
         <div className={FORM_SHEET_BODY}>
+          {first && (
+            <p className="px-1.5 text-[15px] leading-snug text-[#4A4658]">
+              Elegí el margen de ganancia que se aplica sobre el costo de tus productos.
+            </p>
+          )}
           <div>
             <FieldLabel>Nombre</FieldLabel>
-            <input className={FIELD} autoFocus={!editing} required maxLength={60} aria-label="Nombre de la lista"
+            <input className={FIELD} autoFocus={!editing && !first} required maxLength={60} aria-label="Nombre de la lista"
               placeholder="Mayorista" value={name} onChange={e => setName(e.target.value)} />
           </div>
           <div>
@@ -72,12 +79,12 @@ export function PriceListForm({ list, onSaved, onClose }: {
             Un producto de costo {formatARS(EXAMPLE_COST).replace(/,00$/, "")} queda en{" "}
             <span className="font-semibold text-foreground tabular-nums">{example === null ? "—" : formatARS(example).replace(/,00$/, "")}</span>.
           </p>
-          {!list?.is_default && (
+          {!first && !list?.is_default && (
             <SheetSwitch checked={isDefault} onChange={() => setIsDefault(v => !v)} title="Predeterminada">
               <span className="block text-sm text-[#4A4658]">La que usa una venta si no elegís otra.</span>
             </SheetSwitch>
           )}
-          {editing && !list!.is_default && (
+          {editing && (!list!.is_default || list!.is_active) && (
             <button type="button" disabled={saving} onClick={() => save({ is_active: !list!.is_active })}
               className="min-h-[44px] px-1.5 font-semibold text-[15px] text-muted-foreground disabled:opacity-50">
               {list!.is_active ? "Archivar esta lista" : "Restaurar esta lista"}

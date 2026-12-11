@@ -22,6 +22,7 @@ import { ClosePanel } from "@/components/sales/ClosePanel";
 import { DayPill } from "@/components/sales/DayPill";
 import { SaleRow } from "@/components/sales/SaleRow";
 import { SaleSheet } from "@/components/sales/SaleSheet";
+import { ProductSuggestion } from "@/components/business/ProductSuggestion";
 import SaleFormModal from "@/components/sales/SaleFormModal";
 import { usePaymentMethods } from "@/lib/payment-methods";
 import DailyCloseModal from "@/components/sales/DailyCloseModal";
@@ -56,13 +57,14 @@ export default function VentasPage() {
   const [closing, setClosing] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   const [allWarnings, setAllWarnings] = useState(false);
-  const wantsClose = useRef(false);
+  // El día cuyo cierre hay que abrir al llegar (`?cerrar=1`, y `&dia=` para otro día).
+  const wantsClose = useRef<string | null>(null);
 
   const load = async () => {
     const { data } = await api.get<DaySummary>(`/sales/day/${day}`);
     setSummary(data);
     // `?cerrar=1`, la puerta de "Cerrar el día" en Inicio: el formulario necesita el resumen.
-    if (wantsClose.current) { wantsClose.current = false; setClosing(true); }
+    if (wantsClose.current === day) { wantsClose.current = null; setClosing(true); }
   };
   const reload = () => {
     setLoading(true);
@@ -74,16 +76,23 @@ export default function VentasPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day]);
 
-  useEffect(() => {
+  const loadProducts = () => {
     api.get<Product[]>("/products").then(({ data }) => setProducts(data)).catch(() => setProducts([]));
-  }, []);
+  };
+  useEffect(() => { loadProducts(); }, []);
 
   // `?nueva=1` abre "Nueva venta" al llegar: es la puerta del `+` de Inicio.
   // Mismo criterio que `?nuevo=1` en Egresos (ver esa pantalla).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("nueva") === "1") openNew();
-    else if (params.get("cerrar") === "1") wantsClose.current = true;
+    else if (params.get("cerrar") === "1") {
+      // `&dia=` lo usa la bienvenida de un negocio nuevo para "¿Cuánto vendiste ayer?".
+      const other = params.get("dia");
+      const target = other && /^\d{4}-\d{2}-\d{2}$/.test(other) && other <= today ? other : today;
+      wantsClose.current = target;
+      if (target !== day) setDay(target);
+    }
     else return;
     router.replace("/ventas");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,7 +155,10 @@ export default function VentasPage() {
               {/* Sin nada cargado no hay cifra: un "$ 0" gigante no le dice nada a nadie. */}
               {hasDay ? (
                 <>
-                  <p className="text-[15.5px] font-medium">{close ? "Contado al cerrar" : onAccount || collected ? "Entró" : "Vendido"}</p>
+                  {/* Sólo cuando la cifra no es "lo vendido": bajo "Ventas", decirlo sobra. */}
+                  {(close || onAccount > 0 || collected > 0) && (
+                    <p className="text-[15.5px] font-medium">{close ? "Contado al cerrar" : "Entró"}</p>
+                  )}
                   <BlockFigure amount={total} className="mt-0.5 text-[2.75rem]" />
                 </>
               ) : (
@@ -186,6 +198,8 @@ export default function VentasPage() {
           </div>
         ) : null}
       </section>
+
+      <ProductSuggestion products={products} refresh={summary} onSaved={() => { loadProducts(); load().catch(() => {}); }} />
 
       {!loading && !summary ? (
         <LoadError message="No se pudieron cargar las ventas." onRetry={reload} />

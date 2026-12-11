@@ -22,7 +22,7 @@ from app.models.business import Customer, CustomerPayment, Sale, StockMovement  
 from app.models.expense import ExpenseCategory, ExpenseEntry  # noqa: E402
 from app.models.income import IncomeEntry  # noqa: E402
 from app.models.tenant import Tenant  # noqa: E402
-from app.services.business import payees, products, stock  # noqa: E402
+from app.services.business import price_lists, payees, products, stock  # noqa: E402
 
 D = Decimal
 CALLER = McpCaller(user_id=1, tenant_id=1, scopes=("registrapp:read",), client_name="test")
@@ -58,6 +58,7 @@ async def _business(db):
         db, 1, name="Empanada de carne", cost=D(1500), track_stock=True,
     )
     coca = await products.create_product(db, 1, name="Coca-Cola", kind="reventa", cost=D(2500))
+    await price_lists.create_list(db, 1, name="Mostrador")  # al costo: el precio de estos casos
     await db.commit()
     return empanada, coca
 

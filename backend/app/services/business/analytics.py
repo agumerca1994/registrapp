@@ -76,6 +76,9 @@ class BusinessSummary(BaseModel):
     receivables: Decimal = Decimal(0)
     receivables_overdue: Decimal = Decimal(0)
     overdue_customers: int = 0
+    # ¿Cargó alguna venta alguna vez? Sin ninguna, Inicio da la bienvenida en vez
+    # de un mes vacío. Un mes nuevo de un negocio con historia no es lo mismo.
+    has_sales: bool = True
 
 
 async def spend_by_payee(
@@ -203,4 +206,7 @@ async def business_summary(
         top_products=await top_products(db, tenant_id, start, end),
         stock_alerts=[lv for lv in await stock_service.stock_levels(db, tenant_id) if lv["alert"]],
         receivables=owed, receivables_overdue=overdue, overdue_customers=overdue_count,
+        has_sales=bool(by_day) or await db.scalar(
+            select(Sale.id).where(Sale.tenant_id == tenant_id).limit(1)
+        ) is not None,
     )

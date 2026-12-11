@@ -15,8 +15,9 @@ import { usePaymentMethods } from "@/lib/payment-methods";
 import { type DaySummary, type PaymentMethod, type Product } from "@/lib/sales";
 
 // Los que se muestran siempre si están activos, aunque el día no tenga ventas
-// por ahí: la caja y la billetera son lo que se cuenta en cualquier mostrador.
-const ALWAYS: PaymentMethod[] = ["efectivo", "mercadopago"];
+// por ahí: la caja y las transferencias son lo que se cuenta en cualquier
+// mostrador (pedido del usuario, 2026-12-11). Los demás, con su "+".
+const ALWAYS: PaymentMethod[] = ["efectivo", "transferencia"];
 
 const fmtInput = (n: number) => (n ? n.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "");
 
@@ -121,12 +122,14 @@ export default function DailyCloseModal({ summary, title, products = [], onSaved
         <ProductTour tourId="close-form" steps={closeFormSteps({ hasUnits: tracked.length > 0 })} />
         <form noValidate onSubmit={save} className={FORM_SHEET_FORM}>
           <div className={FORM_SHEET_BODY}>
-            {/* El total se ve primero y grande, como el monto de cualquier formulario: acá sale de lo que se cuenta abajo. */}
-            <div className="rounded-[22px] bg-white/70 border border-white/80 pl-4 pr-3 pt-2.5 pb-3">
-              <p className="text-sm text-[#4A4658]">Total contado</p>
-              <p className="tabular-nums text-[38px] font-medium leading-tight tracking-[-0.03em] text-foreground">{formatARS(totalCounted)}</p>
-              <p className="mt-0.5 text-sm leading-snug text-[#4A4658]">Contá lo que hay por cada medio. El día va a sumar lo contado.</p>
-            </div>
+            {/* El total aparece recién cuando hay algo contado: vacío y grande arriba,
+                se leía como el campo a completar (pedido del usuario, 2026-12-11). */}
+            {totalCounted > 0 && (
+              <div className="rounded-[22px] bg-white/70 border border-white/80 pl-4 pr-3 pt-2.5 pb-3">
+                <p className="text-sm text-[#4A4658]">Total contado</p>
+                <p className="tabular-nums text-[38px] font-medium leading-tight tracking-[-0.03em] text-foreground">{formatARS(totalCounted)}</p>
+              </div>
+            )}
 
             <div className="rounded-[22px] bg-white/70 border border-white/80 px-3.5 divide-y divide-ink/[0.08]" data-tour="close-counted">
               {methods.map(m => {
@@ -144,10 +147,10 @@ export default function DailyCloseModal({ summary, title, products = [], onSaved
                         aria-label={`Contado en ${labelOf(m)}`} placeholder="0"
                         value={values[m] ?? ""} onChange={e => { setError(null); setValues(v => ({ ...v, [m]: e.target.value })); }} />
                     </div>
-                    {diff !== 0 && (
-                      <p className={`mt-1 text-[13px] text-right tabular-nums ${diff < 0 ? "text-destructive" : "text-muted-foreground"}`}>
-                        {diff > 0 ? `${formatARS(diff)} sin ticket` : `Falta ${formatARS(-diff)}`}
-                      </p>
+                    {/* Sólo lo que falta: "$X sin ticket" en cada medio se leía como un
+                        error cuando no se carga venta por venta (pedido del usuario). */}
+                    {diff < 0 && (
+                      <p className="mt-1 text-[13px] text-right tabular-nums text-destructive">Falta {formatARS(-diff)}</p>
                     )}
                   </div>
                 );

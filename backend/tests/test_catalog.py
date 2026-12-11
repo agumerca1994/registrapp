@@ -36,7 +36,7 @@ async def test_catalog_shows_the_list_prices_and_hides_what_it_cannot_sell(db):
 async def test_new_link_kills_the_old_one_and_unshare_removes_it(db):
     await _business(db)
     await products.create_product(db, 1, name="Coca", kind="reventa", cost=D(1000))
-    general = await pl_svc.ensure_default(db, 1)
+    general = await pl_svc.create_list(db, 1, name="General")
     await catalog.share(db, general, phone="+5493511234567", default_phone=None)
     old = general.catalog_token
     await catalog.share(db, general, phone=None, default_phone="+5490000000000", regenerate=True)
@@ -56,7 +56,7 @@ async def test_photo_only_for_products_in_the_catalog(db):
     flan = await products.create_product(db, 1, name="Flan")
     for p in (coca, flan):
         db.add(ProductPhoto(product_id=p.id, tenant_id=1, content=b"\xff\xd8\xff", mime="image/jpeg"))
-    general = await pl_svc.ensure_default(db, 1)
+    general = await pl_svc.create_list(db, 1, name="General")
     await catalog.share(db, general, phone=None, default_phone=None)
     assert (await catalog.public_photo(db, general.catalog_token, coca.id)).mime == "image/jpeg"
     with pytest.raises(HTTPException):
@@ -65,7 +65,7 @@ async def test_photo_only_for_products_in_the_catalog(db):
 
 async def test_bad_phone_and_archived_list(db):
     await _business(db)
-    general = await pl_svc.ensure_default(db, 1)
+    general = await pl_svc.create_list(db, 1, name="General")
     with pytest.raises(HTTPException):
         await catalog.share(db, general, phone="12", default_phone=None)
     other = await pl_svc.create_list(db, 1, name="Otra")

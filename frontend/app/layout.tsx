@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { DM_Mono, Figtree, Instrument_Serif, Urbanist } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { AutoCapitalize } from "@/components/AutoCapitalize";
 
 const urbanist = Urbanist({
   subsets: ["latin"],
@@ -56,6 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="es" className={`${urbanist.variable} ${figtree.variable} ${instrumentSerif.variable} ${dmMono.variable}`}>
       <body>
+        <AutoCapitalize />
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

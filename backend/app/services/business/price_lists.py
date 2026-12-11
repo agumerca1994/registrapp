@@ -8,6 +8,9 @@ arriba al múltiplo que diga la lista. Las excepciones son por producto
 Un producto con precio de venta propio (`pricing = 'precio'`, un elaborado) no
 sigue la regla: vale ese precio en todas las listas, salvo un precio fijo.
 
+Un negocio arranca sin ninguna lista: lo que tiene sólo costo no propone precio
+hasta que se crea la primera, que queda como predeterminada.
+
 Todo precio que propone la app (la venta, el bot, el conector) sale de
 `prices_for`: un solo cálculo, así ninguno muestra un número distinto.
 """
@@ -50,20 +53,7 @@ async def get_default(db: AsyncSession, tenant_id: int) -> PriceList | None:
     return await db.scalar(select(PriceList).where(PriceList.tenant_id == tenant_id, PriceList.is_default.is_(True)))
 
 
-async def ensure_default(db: AsyncSession, tenant_id: int) -> PriceList:
-    """La "General", la primera vez que se piden las listas: margen 0, o sea al costo."""
-    default = await get_default(db, tenant_id)
-    if default is not None:
-        return default
-    default = PriceList(tenant_id=tenant_id, name="General", name_key="general", is_default=True,
-                        markup_pct=Decimal(0), rounding=0)
-    db.add(default)
-    await db.flush()
-    return default
-
-
 async def list_lists(db: AsyncSession, tenant_id: int, *, include_inactive: bool = False) -> list[PriceList]:
-    await ensure_default(db, tenant_id)
     q = select(PriceList).where(PriceList.tenant_id == tenant_id)
     if not include_inactive:
         q = q.where(PriceList.is_active.is_(True))
@@ -89,7 +79,6 @@ async def create_list(db: AsyncSession, tenant_id: int, *, name: str, markup_pct
                       rounding: int = 0, is_default: bool = False) -> PriceList:
     name, key = name_and_key(name)
     _check(markup_pct, rounding)
-    await ensure_default(db, tenant_id)
     # Cuentan las activas: una archivada no se usa, y si contara, archivar no liberaría lugar.
     count = len(await list_lists(db, tenant_id))
     if count >= MAX_LISTS:
@@ -98,7 +87,8 @@ async def create_list(db: AsyncSession, tenant_id: int, *, name: str, markup_pct
     pl = PriceList(tenant_id=tenant_id, name=name, name_key=key, markup_pct=markup_pct, rounding=rounding)
     db.add(pl)
     await db.flush()
-    if is_default:
+    # La primera es la predeterminada aunque no se diga: es la única.
+    if is_default or await get_default(db, tenant_id) is None:
         await set_default(db, pl)
     return pl
 
@@ -125,15 +115,17 @@ async def update_list(db: AsyncSession, pl: PriceList, updates: dict) -> PriceLi
     if updates.get("rounding") is not None:
         pl.rounding = updates["rounding"]
     if updates.get("is_active") is False:
-        if pl.is_default:
+        # La predeterminada sólo se archiva si es la única: ahí el negocio queda sin listas.
+        if pl.is_default and len(await list_lists(db, pl.tenant_id)) > 1:
             raise HTTPException(409, "La predeterminada no se archiva: elegí otra primero")
         pl.is_active = False
+        pl.is_default = False
     elif updates.get("is_active") is True and not pl.is_active:
         if len(await list_lists(db, pl.tenant_id)) >= MAX_LISTS:
             raise HTTPException(409, f"Hasta {MAX_LISTS} listas activas: archivá otra primero")
         pl.is_active = True
     await db.flush()
-    if updates.get("is_default"):
+    if updates.get("is_default") or (updates.get("is_active") is True and await get_default(db, pl.tenant_id) is None):
         await set_default(db, pl)
     return pl
 
@@ -213,15 +205,15 @@ def product_price(product: Product, item: PriceListItem | None, pl: PriceList | 
     if product.pricing == PRICING_PRICE:
         return price
     if pl is None:
-        return compute_price(cost, Decimal(0), 0)
+        return None  # sin listas, un costo no es un precio de venta
     return compute_price(cost, pl.markup_pct, pl.rounding)
 
 
 async def prices_for(db: AsyncSession, tenant_id: int, products: list[Product],
                      pl: PriceList | None) -> dict[int, Decimal | None]:
     """El precio de cada producto en la lista. Un producto que la lista deja
-    afuera no aparece; uno sin costo ni precio fijo vale None. Sin lista (un
-    negocio que nunca abrió Precios), el costo: lo que hace la "General"."""
+    afuera no aparece; uno sin costo ni precio fijo vale None. Sin lista, sólo
+    tiene precio lo que lleva su precio de venta propio."""
     items = await items_of(db, pl) if pl is not None else {}
     out: dict[int, Decimal | None] = {}
     for p in products:

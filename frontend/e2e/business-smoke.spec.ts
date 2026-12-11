@@ -22,7 +22,8 @@ test("negocio: Inicio y navegación son los del negocio", async ({ page }) => {
   for (const householdOnly of ["Ingresos", "Divisas", "Gastos compartidos", "Créditos", "Objetivos", "Inversiones", "Variables macro"]) {
     await expect(sidebar.getByRole("link", { name: householdOnly })).toHaveCount(0);
   }
-  await expect(page.getByText(/^Resultado de /)).toBeVisible();
+  // Sin ventas cargadas, Inicio es la bienvenida de un negocio nuevo.
+  await expect(page.getByText(/^Resultado de /).or(page.getByText("Bienvenido a tu negocio en tood"))).toBeVisible();
 });
 
 test("negocio: las pantallas del hogar llevan a Inicio", async ({ page }) => {
@@ -51,4 +52,61 @@ test.describe("hogar", () => {
       await expect(page).toHaveURL(/\/dashboard$/);
     }
   });
+});
+
+test("negocio nuevo: la bienvenida abre la venta y el cierre sobre Inicio", async ({ browser }) => {
+  // Una cuenta de negocio recién creada (la de los E2E ya tiene ventas).
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  try {
+    await page.goto("/login");
+    const email = `e2e-negocio-nuevo-${Date.now()}@registrapp.local`;
+    const idToken = await page.evaluate(async ({ email }) => {
+      const w = window as unknown as { __e2e: { ready: Promise<void>; auth: unknown;
+        createUserWithEmailAndPassword: (a: unknown, e: string, p: string) => Promise<{ user: { getIdToken: () => Promise<string> } }> } };
+      await w.__e2e.ready;
+      const cred = await w.__e2e.createUserWithEmailAndPassword(w.__e2e.auth, email, "e2e-password-123");
+      return cred.user.getIdToken();
+    }, { email });
+    const headers = { Authorization: `Bearer ${idToken}` };
+    const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+    expect((await page.request.post(`${api}/auth/register`, { headers, data: { tenant_name: "E2E Nuevo", kind: "business" } })).ok()).toBe(true);
+    await page.request.post(`${api}/auth/me/skip-whatsapp-gate`, { headers });
+    await page.evaluate(() => {
+      for (const id of ["sale-form", "close-form", "home-intro"]) localStorage.setItem(`tour_seen_${id}`, "1");
+    });
+
+    // `?hora=11` fija la franja del día (sólo en desarrollo).
+    await page.goto("/dashboard?hora=11");
+    await expect(page.getByText("Bienvenido a tu negocio en tood")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "¿Vendiste algo?" })).toBeVisible();
+    await page.getByRole("button", { name: "Anotalo", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Nueva venta" })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard/);
+    await page.getByRole("button", { name: "Cancelar" }).click();
+
+    await page.getByRole("button", { name: "¿Preferís anotar el total del día?" }).click();
+    await expect(page.getByRole("heading", { name: "Cierre de hoy" })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    // El primer producto con costo lleva a crear la primera lista; sin listas no hay "precios de venta".
+    await page.evaluate(() => localStorage.setItem("tour_seen_product-form", "1"));
+    await page.goto("/productos?nuevo=1");
+    await page.getByRole("button", { name: "Reventa" }).or(page.getByRole("radio", { name: "Reventa" })).or(page.getByRole("tab", { name: "Reventa" })).first().click();
+    const name = page.getByLabel("Nombre", { exact: true });
+    await name.pressSequentially("coca cola");
+    await expect(name).toHaveValue("Coca cola"); // todo texto empieza con mayúscula
+    await page.getByLabel(/^Costo/).last().fill("1.000");
+    await expect(page.getByRole("button", { name: "Ver los precios de venta" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Crear", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Tu primera lista de precios" })).toBeVisible();
+    await expect(page.getByText("Elegí el margen de ganancia que se aplica sobre el costo de tus productos.")).toBeVisible();
+    await page.getByLabel("Margen sobre el costo").fill("50");
+    await page.getByRole("button", { name: "Crear lista" }).click();
+    await expect(page.getByTestId("price-list-row")).toContainText("Predeterminada");
+    const products = await (await page.request.get(`${api}/products`, { headers })).json();
+    expect(Number(products[0].sale_price)).toBe(1500);
+  } finally {
+    await context.close();
+  }
 });
