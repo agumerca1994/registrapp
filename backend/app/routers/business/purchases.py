@@ -4,9 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import Actor, get_owner_user
 from app.core.database import get_db
 from app.schemas.business import (
-    PurchaseItemIn, PurchaseItemOut, PurchaseItemUpdate, PurchaseListIn, PurchaseListOut,
+    PurchaseDraftIn, PurchaseFinishIn, PurchaseFinishOut, PurchaseItemIn, PurchaseItemOut,
+    PurchaseItemUpdate, PurchaseLineOut, PurchaseListIn, PurchaseListOut, PurchaseOut,
 )
 from app.services.business import purchases as service
+from app.services.business import purchasing
 
 # Las listas de compras las arman el dueño y los socios: pedir es decidir en qué se gasta.
 router = APIRouter(prefix="/purchase-lists", tags=["negocio"])
@@ -14,9 +16,18 @@ router = APIRouter(prefix="/purchase-lists", tags=["negocio"])
 
 async def _out(db: AsyncSession, tenant_id: int) -> list[PurchaseListOut]:
     items = await service.items_by_list(db, tenant_id)
-    return [PurchaseListOut(id=pl.id, name=pl.name,
+    open_ids = await purchasing.open_by_list(db, tenant_id)
+    return [PurchaseListOut(id=pl.id, name=pl.name, open_purchase_id=open_ids.get(pl.id),
                             items=[PurchaseItemOut.model_validate(it) for it in items.get(pl.id, [])])
             for pl in await service.list_lists(db, tenant_id)]
+
+
+async def _purchase_out(db: AsyncSession, p) -> PurchaseOut:
+    lines = await purchasing.lines_of(db, p.id)
+    return PurchaseOut(id=p.id, list_id=p.list_id, list_name=p.list_name, status=p.status,
+                       purchase_date=p.purchase_date, expense_entry_id=p.expense_entry_id,
+                       lines=[PurchaseLineOut.model_validate(l) for l in lines],
+                       total=purchasing.total(lines))
 
 
 @router.get("", response_model=list[PurchaseListOut])
@@ -80,3 +91,55 @@ async def remove_purchase_item(item_id: int, actor: Actor = Depends(get_owner_us
     out = await _out(db, actor.user.tenant_id)
     await db.commit()
     return out
+
+
+# ── La compra en curso ─────────────────────────────────────────────────────────
+purchases_router = APIRouter(prefix="/purchases", tags=["negocio"])
+
+
+@router.post("/{list_id}/purchase", response_model=PurchaseOut)
+async def start_purchase(list_id: int, actor: Actor = Depends(get_owner_user), db: AsyncSession = Depends(get_db)):
+    """Empieza a comprar con esta lista, o devuelve la compra que ya estaba en curso."""
+    pl = await service.assert_owns_list(db, actor.user.tenant_id, list_id)
+    p = await purchasing.start(db, pl, actor.user.id)
+    out = await _purchase_out(db, p)
+    await db.commit()
+    return out
+
+
+@purchases_router.get("/{purchase_id}", response_model=PurchaseOut)
+async def get_purchase(purchase_id: int, actor: Actor = Depends(get_owner_user), db: AsyncSession = Depends(get_db)):
+    p = await purchasing.assert_owns_purchase(db, actor.user.tenant_id, purchase_id)
+    return await _purchase_out(db, p)
+
+
+@purchases_router.put("/{purchase_id}", response_model=PurchaseOut)
+async def save_purchase(purchase_id: int, body: PurchaseDraftIn, actor: Actor = Depends(get_owner_user),
+                        db: AsyncSession = Depends(get_db)):
+    """Lo que está en pantalla, entero: se llama a cada cambio para poder dejarla y retomarla."""
+    p = await purchasing.assert_owns_purchase(db, actor.user.tenant_id, purchase_id)
+    await purchasing.save_draft(db, p, purchase_date=body.purchase_date,
+                                lines=[purchasing.LineIn(**l.model_dump()) for l in body.lines])
+    out = await _purchase_out(db, p)
+    await db.commit()
+    return out
+
+
+@purchases_router.delete("/{purchase_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def discard_purchase(purchase_id: int, actor: Actor = Depends(get_owner_user),
+                           db: AsyncSession = Depends(get_db)):
+    p = await purchasing.assert_owns_purchase(db, actor.user.tenant_id, purchase_id)
+    await purchasing.discard(db, p)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@purchases_router.post("/{purchase_id}/finish", response_model=PurchaseFinishOut)
+async def finish_purchase(purchase_id: int, body: PurchaseFinishIn, actor: Actor = Depends(get_owner_user),
+                          db: AsyncSession = Depends(get_db)):
+    """Sube el stock, actualiza los costos y la carga como egreso, todo junto."""
+    p = await purchasing.assert_owns_purchase(db, actor.user.tenant_id, purchase_id)
+    done = await purchasing.finish(db, p, user_id=actor.user.id, **body.model_dump())
+    await db.commit()
+    return PurchaseFinishOut(expense_entry_id=done.expense_entry_id, total=done.total,
+                             updated_costs=done.updated_costs)

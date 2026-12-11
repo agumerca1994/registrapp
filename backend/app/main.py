@@ -292,6 +292,7 @@ app.include_router(business_products.router)
 app.include_router(business_price_lists.router)
 app.include_router(business_price_updates.router)
 app.include_router(business_purchases.router)
+app.include_router(business_purchases.purchases_router)
 app.include_router(business_catalog_public.router)  # público: el link es la llave
 app.include_router(business_sales.router)
 app.include_router(business_stock.router)

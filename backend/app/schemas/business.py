@@ -555,6 +555,8 @@ class PurchaseListOut(BaseModel):
     id: int
     name: str
     items: list[PurchaseItemOut] = []
+    # La compra que se está haciendo con esta lista, para retomarla.
+    open_purchase_id: int | None = None
 
 
 class PurchaseItemIn(BaseModel):
@@ -569,3 +571,50 @@ class PurchaseItemUpdate(BaseModel):
     qty: Decimal | None = None
     description: str | None = None
     list_id: int | None = None
+
+
+class PurchaseLineIn(BaseModel):
+    kind: Literal["item", "extra"] = "item"
+    product_id: int | None = None
+    description: str | None = None
+    qty: Decimal | None = None
+    unit_cost: Decimal | None = None
+    amount: Decimal | None = None
+
+
+class PurchaseLineOut(PurchaseLineIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+
+
+class PurchaseOut(BaseModel):
+    id: int
+    list_id: int | None = None
+    list_name: str
+    status: str
+    purchase_date: date
+    expense_entry_id: int | None = None
+    lines: list[PurchaseLineOut] = []
+    total: Decimal
+
+
+class PurchaseDraftIn(BaseModel):
+    purchase_date: date | None = None
+    lines: list[PurchaseLineIn] = []
+
+
+class PurchaseFinishIn(BaseModel):
+    payment_method: str
+    payee_id: int | None = None
+    # Registrar como proveedor a alguien que todavía no lo es (o reusar el que se llama igual).
+    new_payee_name: str | None = None
+    update_costs: bool = True
+    # Qué pasa con la lista: queda igual, queda vacía o se borra.
+    list_action: Literal["keep", "clear", "delete"] = "keep"
+
+
+class PurchaseFinishOut(BaseModel):
+    expense_entry_id: int
+    total: Decimal
+    updated_costs: int

@@ -885,3 +885,72 @@ test("compras: reponer lo que se acaba lo lleva a una lista, deja de avisar y la
     await a.patch(`/products/${product.id}`, { is_active: false });
   }
 });
+
+test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, el costo y queda el egreso", async ({ page, request }) => {
+  const stamp = Date.now();
+  const name = `E2E Fernet ${stamp}`;
+  const listName = `E2E Distribuidora Sur ${stamp}`;
+  await page.goto("/compras");
+  const a = api(request, await tokenOf(page));
+  const product = await a.post("/products", { name, kind: "reventa", cost: 1000 });
+  const list = await a.post("/purchase-lists", { name: listName });
+  await a.post(`/purchase-lists/${list.id}/items`, { product_id: product.id, qty: 12 });
+  await a.post(`/purchase-lists/${list.id}/items`, { description: "Bolsas", qty: 2 });
+  const stockOf = async () => Number(((await a.get("/stock")) as { product_id: number; on_hand: string }[])
+    .find(l => l.product_id === product.id)?.on_hand ?? 0);
+  let expenseId: number | undefined;
+  try {
+    // 1. Iniciar: trae lo de la lista con el costo de cada producto.
+    await page.goto(`/compras/${list.id}`);
+    await page.getByRole("button", { name: "Iniciar compra" }).click();
+    await expect(page).toHaveURL(/\/compras\/compra\/\d+/);
+    await expect(page.getByLabel(`Costo de ${name}`)).toHaveValue("1.000");
+    await page.getByLabel(`Costo de ${name}`).fill("1.100");
+    await page.getByLabel("Costo de Bolsas").fill("500");
+    await page.getByRole("button", { name: "Impuesto o recargo" }).click();
+    await page.getByLabel("Concepto", { exact: true }).fill("IVA");
+    await page.getByLabel("Monto de IVA").fill("2.982");
+    await expect(page.getByTestId("purchase-total")).toContainText("17.182");
+    await expect(page.getByText("Guardado. Podés salir y seguir después.")).toBeVisible();
+
+    // 2. Salir y retomar: queda en curso y con lo cargado.
+    await page.goto("/compras");
+    await expect(page.getByTestId("purchase-list-row").filter({ hasText: listName })).toContainText("Compra en curso");
+    await page.getByTestId("purchase-list-row").filter({ hasText: listName }).click();
+    await page.getByRole("button", { name: "Seguir la compra" }).click();
+    await expect(page.getByLabel(`Costo de ${name}`)).toHaveValue("1.100");
+    await expect(page.getByTestId("purchase-total")).toContainText("17.182");
+
+    // 3. Finalizar: proveedor nuevo, transferencia, la lista queda vacía.
+    await page.getByRole("button", { name: "Finalizar compra" }).click();
+    await expect(page.getByTestId("purchase-finish-total")).toContainText("17.182");
+    await page.getByRole("radio", { name: `Registrar a ${listName}` }).click();
+    await page.getByRole("radio", { name: "Transferencia" }).click();
+    await expect(page.getByRole("switch", { name: "Actualizar el costo" })).toHaveAttribute("aria-checked", "true");
+    await page.getByRole("radio", { name: "Vaciarla" }).click();
+    await page.getByRole("button", { name: "Finalizar compra" }).last().click();
+    await expect(page).toHaveURL(new RegExp(`/compras/${list.id}$`));
+    await expect(page.getByRole("button", { name: "Iniciar compra" })).toBeVisible();
+
+    const entries: { id: number; amount: string; payment_method: string; payee_id: number | null; description: string }[] =
+      await a.get(`/expenses/entries?q=${encodeURIComponent(listName)}`);
+    const entry = entries.find(e => e.description === listName)!;
+    expenseId = entry.id;
+    expect(Number(entry.amount)).toBe(17182);
+    expect(entry.payment_method).toBe("transferencia");
+    expect(entry.payee_id).not.toBeNull();
+    expect(await stockOf()).toBe(12);
+    const products: { id: number; cost: string }[] = await a.get("/products");
+    expect(Number(products.find(p => p.id === product.id)!.cost)).toBe(1100);
+    const lists: { id: number; items: unknown[]; open_purchase_id: number | null }[] = await a.get("/purchase-lists");
+    const after = lists.find(l => l.id === list.id)!;
+    expect(after.items).toEqual([]);
+    expect(after.open_purchase_id).toBeNull();
+  } finally {
+    if (expenseId) await a.del(`/expenses/entries/${expenseId}`);
+    const payees: { id: number; name: string }[] = await a.get("/payees");
+    for (const p of payees.filter(p => p.name === listName)) await a.patch(`/payees/${p.id}`, { is_active: false });
+    await a.del(`/purchase-lists/${list.id}`);
+    await a.patch(`/products/${product.id}`, { is_active: false });
+  }
+});

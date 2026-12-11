@@ -9,6 +9,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import api from "@/lib/api";
 import { qtyWithUnit, type Product } from "@/lib/sales";
+import { parseAmount } from "@/lib/utils";
 
 export interface PurchaseItem {
   id: number;
@@ -23,6 +24,38 @@ export interface PurchaseList {
   id: number;
   name: string;
   items: PurchaseItem[];
+  /** La compra que se está haciendo con esta lista, para retomarla. */
+  open_purchase_id: number | null;
+}
+
+/** Un renglón de una compra: lo que se compró (`item`) o un monto suelto como el IVA (`extra`). */
+export interface PurchaseLine {
+  id?: number;
+  kind: "item" | "extra";
+  product_id: number | null;
+  description: string | null;
+  qty: number | string | null;
+  unit_cost: number | string | null;
+  amount: number | string | null;
+}
+
+/** Una compra hecha con una lista: en curso (`open`) mientras se edita, `done` al finalizarla. */
+export interface Purchase {
+  id: number;
+  list_id: number | null;
+  list_name: string;
+  status: "open" | "done";
+  purchase_date: string;
+  expense_entry_id: number | null;
+  lines: PurchaseLine[];
+  total: number | string;
+}
+
+/** Empieza a comprar con una lista, o retoma la compra en curso. */
+export async function startPurchase(listId: number): Promise<Purchase> {
+  const { data } = await api.post<Purchase>(`/purchase-lists/${listId}/purchase`);
+  void reloadPurchaseLists();
+  return data;
 }
 
 // En memoria por carga, como los clientes: Inicio, el producto y Compras leen lo mismo.
@@ -103,4 +136,24 @@ export function purchaseMessage(list: PurchaseList, products: Product[], busines
   });
   const head = business ? `Pedido de ${business}` : `Lista de compras: ${list.name}`;
   return [head, "", ...lines].join("\n");
+}
+
+/** Un renglón de la compra mientras se edita: los números como se tipean, para no pelear con el teclado. */
+export interface DraftLine {
+  key: string;
+  kind: "item" | "extra";
+  product_id: number | null;
+  description: string;
+  qtyText: string;
+  costText: string;
+  amountText: string;
+}
+
+export const draftNum = (t: string): number | null => (t.trim() ? parseAmount(t) : null);
+
+/** Cantidad × costo, o el monto de un impuesto; null mientras falte algo. */
+export function lineTotal(l: DraftLine): number | null {
+  if (l.kind === "extra") return draftNum(l.amountText);
+  const q = draftNum(l.qtyText), c = draftNum(l.costText);
+  return q === null || c === null ? null : Math.round(q * c * 100) / 100;
 }

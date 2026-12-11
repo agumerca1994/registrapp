@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, MoreVertical, Pencil, Plus, Send } from "lucide-react";
+import { ArrowLeft, MoreVertical, Pencil, Plus, Send, ShoppingCart } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { MotionList } from "@/components/ui/motion-list";
 import type { Product } from "@/lib/sales";
-import { itemName, itemQty, purchaseMessage, reloadPurchaseLists, usePurchaseLists, type PurchaseItem } from "@/lib/purchases";
+import { itemName, itemQty, purchaseMessage, reloadPurchaseLists, startPurchase, usePurchaseLists, type PurchaseItem } from "@/lib/purchases";
+import { getErrorMessage } from "@/lib/utils";
 import { EmptyState, GLASS_MENU, GLASS_MENU_ITEM, SCREEN_TITLE } from "@/components/business/ui";
 import { PurchaseListForm } from "@/components/business/PurchaseListForm";
 import { PurchaseAddSheet } from "@/components/business/PurchaseAddSheet";
@@ -31,6 +32,7 @@ export default function PurchaseListPage() {
   const [picking, setPicking] = useState(false);
   const [noting, setNoting] = useState(false);
   const [editing, setEditing] = useState<PurchaseItem | null>(null);
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     void reloadPurchaseLists();
@@ -40,6 +42,18 @@ export default function PurchaseListPage() {
   useEffect(() => { if (loaded && !list) router.replace("/compras"); }, [loaded, list, router]);
 
   if (!list) return <div className="h-40" aria-busy="true" />;
+
+  // Empieza a comprar (o retoma la compra que quedó en curso) en su propia pantalla.
+  const buy = async () => {
+    setStarting(true);
+    try {
+      const p = await startPurchase(list.id);
+      router.push(`/compras/compra/${p.id}`);
+    } catch (err) {
+      reaccionar("error", getErrorMessage(err, "No se pudo empezar la compra"));
+      setStarting(false);
+    }
+  };
 
   const send = () => {
     const text = purchaseMessage(list, products, appUser?.tenant_name);
@@ -102,12 +116,21 @@ export default function PurchaseListPage() {
         </button>
       </div>
 
-      {list.items.length > 0 && (
-        <button type="button" onClick={send}
-          className="w-full h-[52px] rounded-full bg-ink text-background font-semibold text-[15.5px] inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform duration-100">
-          <Send className="w-4 h-4" /> Mandar por WhatsApp
+      <div className="space-y-2">
+        <button type="button" onClick={buy} disabled={starting}
+          className="w-full h-[52px] rounded-full bg-ink text-background font-semibold text-[15.5px] inline-flex items-center justify-center gap-2 disabled:opacity-60 active:scale-[0.98] transition-transform duration-100">
+          <ShoppingCart className="w-4 h-4" /> {list.open_purchase_id ? "Seguir la compra" : "Iniciar compra"}
         </button>
-      )}
+        {list.open_purchase_id && (
+          <p className="px-2 text-sm text-center text-muted-foreground">Tenés una compra en curso con esta lista.</p>
+        )}
+        {list.items.length > 0 && (
+          <button type="button" onClick={send}
+            className="w-full h-[52px] rounded-full border border-border bg-card font-semibold text-[15.5px] inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform duration-100">
+            <Send className="w-4 h-4" /> Mandar por WhatsApp
+          </button>
+        )}
+      </div>
 
       {renaming && (
         <PurchaseListForm list={list}

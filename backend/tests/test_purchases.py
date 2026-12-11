@@ -86,3 +86,107 @@ async def test_free_items_names_and_delete(db):
     assert e.value.status_code == 409
     await purchases.delete_list(db, norte)
     assert await purchases.list_lists(db, 1) == [] and await purchases.items_by_list(db, 1) == {}
+
+
+# ── Comprar con una lista ───────────────────────────────────────────────────────
+
+from sqlalchemy import select  # noqa: E402
+
+from app.models.business import Payee, Purchase, PurchaseLine, StockMovement  # noqa: E402
+from app.models.expense import ExpenseEntry  # noqa: E402
+from app.services.business import purchasing  # noqa: E402
+from app.services.business.purchasing import LineIn  # noqa: E402
+
+
+async def _list_with_coca(db):
+    coca = await _shop(db)
+    norte = await purchases.create_list(db, 1, "Distribuidora Norte")
+    await purchases.add_item(db, norte, product_id=coca.id, qty=D(12))
+    await purchases.add_item(db, norte, description="Bolsas", qty=D(2))
+    return coca, norte
+
+
+async def test_start_copies_the_list_with_current_costs_and_resumes(db):
+    coca, norte = await _list_with_coca(db)
+    p = await purchasing.start(db, norte, user_id=1)
+    lines = await purchasing.lines_of(db, p.id)
+    assert [(l.product_id, l.description, l.qty, l.unit_cost) for l in lines] == [
+        (coca.id, None, D(12), D(1000)), (None, "Bolsas", D(2), None)]
+    # Volver a empezar retoma la misma compra: una en curso por lista.
+    assert (await purchasing.start(db, norte, user_id=1)).id == p.id
+    assert (await purchasing.open_by_list(db, 1)) == {norte.id: p.id}
+
+
+async def test_finish_moves_stock_costs_expense_payee_and_keeps_the_list(db):
+    coca, norte = await _list_with_coca(db)
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchasing.save_draft(db, p, purchase_date=date(2026, 12, 10), lines=[
+        LineIn(product_id=coca.id, qty=D(12), unit_cost=D(1100)),
+        LineIn(description="Bolsas", qty=D(2), unit_cost=D(500)),
+        LineIn(description="Algo que no había", qty=None, unit_cost=D(100)),  # no se compró
+        LineIn(kind="extra", description="IVA 21%", amount=D("2982")),
+    ])
+    done = await purchasing.finish(db, p, user_id=1, payment_method="transferencia",
+                                   new_payee_name="Distribuidora Norte")
+    assert done.total == D(12 * 1100 + 2 * 500 + 2982)
+    entry = await db.get(ExpenseEntry, done.expense_entry_id)
+    assert entry.amount == done.total and entry.expense_date == date(2026, 12, 10)
+    assert entry.payment_method == "transferencia" and entry.source == "purchase"
+    assert entry.description == "Distribuidora Norte" and "12 Coca-Cola" in entry.notes
+    payee = await db.scalar(select(Payee).where(Payee.tenant_id == 1))
+    assert payee.name == "Distribuidora Norte" and entry.payee_id == payee.id
+    # El stock subió 12, con el costo pagado, atado al gasto.
+    assert (await stock.on_hand(db, 1, [coca.id]))[coca.id] == D(14)
+    mv = await db.scalar(select(StockMovement).where(StockMovement.expense_entry_id == entry.id))
+    assert mv.qty == D(12) and mv.unit_cost == D(1100)
+    assert coca.cost == D(1100) and done.updated_costs == 1
+    # La compra quedó cerrada; la lista, igual que antes.
+    assert p.status == "done" and p.expense_entry_id == entry.id
+    assert len((await purchases.items_by_list(db, 1))[norte.id]) == 2
+    assert await purchasing.open_by_list(db, 1) == {}
+    # Con la lista intacta, otra compra empieza de nuevo.
+    assert (await purchasing.start(db, norte, user_id=1)).id != p.id
+
+
+async def test_finish_can_skip_costs_and_clear_or_delete_the_list(db):
+    coca, norte = await _list_with_coca(db)
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchasing.save_draft(db, p, purchase_date=None, lines=[
+        LineIn(product_id=coca.id, qty=D(6), unit_cost=D(900))])
+    done = await purchasing.finish(db, p, user_id=1, payment_method="efectivo",
+                                   update_costs=False, list_action="clear")
+    assert coca.cost == D(1000) and done.updated_costs == 0
+    assert norte.id not in await purchases.items_by_list(db, 1)
+    assert (await db.get(ExpenseEntry, done.expense_entry_id)).description == "Compra en Distribuidora Norte"
+
+    await purchases.add_item(db, norte, product_id=coca.id, qty=D(1))
+    p2 = await purchasing.start(db, norte, user_id=1)
+    await purchasing.finish(db, p2, user_id=1, payment_method="efectivo", list_action="delete")
+    assert await purchases.list_lists(db, 1) == []
+    # Lo comprado queda, con el nombre de la lista que ya no existe.
+    assert p2.list_id is None and p2.list_name == "Distribuidora Norte"
+
+
+async def test_finish_needs_costs_and_something_bought(db):
+    coca, norte = await _list_with_coca(db)
+    p = await purchasing.start(db, norte, user_id=1)
+    # "Bolsas" no tiene costo.
+    with pytest.raises(HTTPException) as e:
+        await purchasing.finish(db, p, user_id=1, payment_method="efectivo")
+    assert e.value.status_code == 422
+    await purchasing.save_draft(db, p, purchase_date=None, lines=[LineIn(product_id=coca.id, qty=None, unit_cost=D(1))])
+    with pytest.raises(HTTPException):
+        await purchasing.finish(db, p, user_id=1, payment_method="efectivo")
+    with pytest.raises(HTTPException):
+        await purchasing.finish(db, p, user_id=1, payment_method="tarjeta_credito")
+
+
+async def test_discard_and_deleting_the_list_drop_the_open_purchase(db):
+    coca, norte = await _list_with_coca(db)
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchasing.discard(db, p)
+    assert await db.scalar(select(Purchase.id)) is None
+    p = await purchasing.start(db, norte, user_id=1)
+    await purchases.delete_list(db, norte)
+    assert await db.scalar(select(Purchase.id)) is None
+    assert await db.scalar(select(PurchaseLine.id)) is None

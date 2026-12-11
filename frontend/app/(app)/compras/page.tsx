@@ -72,7 +72,9 @@ export default function ComprasPage() {
                 className="min-h-[64px] flex items-center gap-3 border-b border-border last:border-b-0 py-2 active:opacity-60 transition-opacity">
                 <span className="flex-1 min-w-0">
                   <span className="block font-semibold text-[15.5px] text-foreground truncate">{l.name}</span>
-                  <span className="block text-sm text-muted-foreground truncate">{detail}</span>
+                  {l.open_purchase_id
+                    ? <span className="block text-sm font-medium text-amber-700 truncate">Compra en curso</span>
+                    : <span className="block text-sm text-muted-foreground truncate">{detail}</span>}
                 </span>
                 {l.items.length > 0 && (
                   <span className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">
