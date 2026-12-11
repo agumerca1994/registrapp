@@ -32,7 +32,6 @@ from app.services.clock import AR_TZ, BUSINESS_DAY_CUTOFF_HOUR
 
 PURCHASE_DONE = "done"
 WA_EXAMPLE = "vendí 3 empanadas 4500"
-WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
 # ── Lo que se consulta ─────────────────────────────────────────────────────
@@ -94,10 +93,6 @@ async def load_hours(c: Ctx) -> None:
     c.close_hour = min(max(close_h, c.open_hour + 4), 28)
 
 
-def _hhmm(dt: datetime) -> str:
-    return dt.replace(tzinfo=timezone.utc).astimezone(AR_TZ).strftime("%H:%M")
-
-
 # ── Rutinas ───────────────────────────────────────────────────────────────
 
 async def _offer_close(c: Ctx) -> Offer | None:
@@ -109,20 +104,17 @@ async def _offer_close(c: Ctx) -> Offer | None:
     if (c.in_hours and c.hour < c.open_hour + PARAMS["morning_hours"] and t["tickets"] == 0
             and not t["closed_yesterday"] and first is not None and first < c.today):
         day = (c.today - timedelta(days=1)).isoformat()
-        return Offer(title="¿Cómo te fue ayer?",
-                     body="Ayer quedó sin cierre. Contá lo que entró y cargalo, así el día queda completo.",
+        return Offer(title="¿Cerramos ayer?", body="Ayer quedó sin cerrar la caja.",
                      href=f"/ventas?cerrar=1&dia={day}")
     if c.after_close:
         if t["tickets"] == 0:
             return None
-        return Offer(body="Terminó el día. Contá la caja y cargá el cierre: ahí ves si cerró con lo vendido.")
+        return Offer()
     if not c.in_hours:
         return None
     idle_since = t["last"] or c.hour_today_utc(c.open_hour)
     if c.now - idle_since >= timedelta(hours=PARAMS["idle_close_hours"]):
-        if t["tickets"]:
-            return Offer(body=f"Desde las {_hhmm(t['last'])} no cargaste ventas. Si ya cerraste, contá la caja y cargá el cierre.")
-        return Offer(body="Hoy no cargaste ventas. Si vendiste, cargá el total del día en el cierre.")
+        return Offer()
     return None
 
 
@@ -157,7 +149,7 @@ async def _offer_expenses(c: Ctx) -> Offer | None:
         ExpenseEntry.tenant_id == c.tenant_id, ExpenseEntry.created_at >= c.now - timedelta(days=days)))
     if recent:
         return None
-    return Offer(body=f"Hace {days} días que no cargás un gasto. ¿Pagaste mercadería, el alquiler o algún servicio?")
+    return Offer()
 
 
 async def _done_expenses(c: Ctx, since: datetime) -> bool:
@@ -180,8 +172,7 @@ async def _offer_stock(c: Ctx) -> Offer | None:
         sold = sold.where(Sale.created_at > last)
     if not await _exists(c, "sold_since_count", sold):
         return None
-    return Offer(body=f"Es {WEEKDAYS[weekday]}: contá lo que te queda y ajustá el stock, "
-                      "así lo que se acaba te avisa a tiempo.")
+    return Offer()
 
 
 async def _done_stock(c: Ctx, since: datetime) -> bool:
@@ -203,8 +194,7 @@ async def _offer_restock(c: Ctx) -> Offer | None:
         Purchase.tenant_id == c.tenant_id, Purchase.created_at >= since))
     if not sold or came_in or bought:
         return None
-    return Offer(body=f"Hace {days} días que vendés y no entró mercadería. "
-                      "¿Armamos la lista de compras con lo que más vendiste?")
+    return Offer()
 
 
 async def _done_restock(c: Ctx, since: datetime) -> bool:
@@ -237,7 +227,7 @@ async def _offer_wa_sale(c: Ctx) -> Offer | None:
     if number:
         return Offer(href=f"https://wa.me/{number}?text={quote(WA_EXAMPLE)}")
     return Offer(action="copy", copy_text=WA_EXAMPLE, cta="Copiar el ejemplo",
-                 body=f"Escribile al chat de tood algo como «{WA_EXAMPLE}» y queda cargada. Copiá el ejemplo y pegalo ahí.")
+                 body=f"Copiá «{WA_EXAMPLE}» y mandalo al chat de tood.")
 
 
 async def _done_wa_sale(c: Ctx) -> bool:
@@ -341,66 +331,65 @@ def _challenge(key, audience, day, title, body, cta, offer, done, href=None, act
 
 STEPS: list[Step] = [
     # Rutinas: arman el hábito y no vuelven una vez hechas.
-    _routine("cierre", STAFF, "Cerrá la caja", "Contá la caja y cargá el cierre del día.", "Hacer el cierre",
+    _routine("cierre", STAFF, "¿Terminaste el día?", "Cerrá la caja.", "Cerrar la caja",
              _offer_close, _done_close, href="/ventas?cerrar=1"),
-    _routine("vendiste", STAFF, "¿Vendiste algo?",
-             "Pasó un rato sin ventas cargadas. Si vendiste algo, anotalo ahora y no se te pasa.", "Cargar una venta",
+    _routine("vendiste", STAFF, "¿Vendiste algo?", "Anotalo ahora.", "Cargar una venta",
              _offer_sold, _done_sold, href="/ventas?nueva=1"),
-    _routine("gastos", OWNER, "¿Pagaste algo estos días?", "Cargá tus gastos para ver cuánto ganaste de verdad.",
+    _routine("gastos", OWNER, "¿Pagaste algo?", "Cargá tus gastos.",
              "Cargar un gasto", _offer_expenses, _done_expenses, href="/expenses?nuevo=1"),
-    _routine("ajuste", OWNER, "Ajustá el stock", "Contá lo que te queda y ajustá el stock.", "Ir a Productos",
+    _routine("ajuste", OWNER, "¿Contamos el stock?", "Fijate cuánto te queda.", "Ir a Productos",
              _offer_stock, _done_stock, href="/productos"),
-    _routine("compras", OWNER, "¿Vamos de compras?", "Armá la lista de compras con lo que más vendiste.",
+    _routine("compras", OWNER, "¿Vamos de compras?", "Te armo la lista con lo que más vendiste.",
              "Armar la lista", _offer_restock, _done_restock, action="compras"),
 
     # Desafíos, escalonados por día.
     _challenge("avisos", STAFF, 0, "Activá los avisos",
-               "Así te aviso cuándo cerrar la caja, lo que se acaba y lo que vence. Es un toque.", "Activar",
+               "Así te aviso lo importante.", "Activar",
                _yes, _done_push, action="push"),
     _challenge("whatsapp", STAFF, 0, "Vinculá tu WhatsApp",
-               "Cargá ventas, gastos y el cierre mandando un mensaje, sin abrir la app.", "Vincular",
+               "Cargá todo con un mensaje.", "Vincular",
                _yes, _done_whatsapp, href="/settings#whatsapp"),
     _challenge("venta_whatsapp", STAFF, 0, "Cargá una venta por WhatsApp",
-               f"Mandale al chat de tood algo como «{WA_EXAMPLE}» y queda cargada.", "Abrir el chat",
+               f"Mandá «{WA_EXAMPLE}» al chat de tood.", "Abrir el chat",
                _offer_wa_sale, _done_wa_sale),
     _challenge("producto", OWNER, 1, "Cargá tu primer producto",
-               "Con el nombre y el precio, la próxima venta se carga tocándolo.", "Nuevo producto",
+               "Así vendés con un toque.", "Nuevo producto",
                _yes, _done_product, href="/productos?nuevo=1"),
     _challenge("gasto", OWNER, 1, "Cargá un gasto",
-               "Mercadería, alquiler, la luz: con los gastos, Inicio te muestra cuánto ganaste de verdad.",
+               "Así ves cuánto ganás.",
                "Cargar un gasto", _yes, _has_expense, href="/expenses?nuevo=1"),
     _challenge("stock", OWNER, 1, "Cargá cuánto tenés",
-               "Sumá lo que tenés de un producto y cada venta lo va descontando sola.", "Cargar stock",
+               "Cada venta lo descuenta sola.", "Cargar stock",
                _offer_if(_has_product), _done_stock_first, href="/productos?entro=1"),
     _challenge("minimo", OWNER, 3, "Que te avise cuando se acaba",
-               "En Editar producto, poné cuántas unidades son pocas y te aviso en Inicio.", "Ir a Productos",
+               "Poné un mínimo en el producto.", "Ir a Productos",
                _offer_if(_has_tracked), _done_min, href="/productos"),
     _challenge("lista_precios", OWNER, 3, "Armá tu lista de precios",
-               "Elegí cuánto le ganás al costo y la app calcula el precio de cada producto.", "Crear la lista",
+               "Los precios salen solos del costo.", "Crear la lista",
                _offer_if(_has_cost), _has_price_list, href="/precios?primera=1"),
     _challenge("proveedor", OWNER, 3, "Registrá a un proveedor",
-               "Así sabés cuánto le pagás a cada uno por mes.", "Nuevo proveedor",
+               "Así ves cuánto le pagás.", "Nuevo proveedor",
                _offer_if(_has_expense), _has(Payee), href="/proveedores?nuevo=1"),
     _challenge("lista_compras", OWNER, 3, "Armá una lista de compras",
-               "Anotá lo que hay que reponer y mandala por WhatsApp a quien te vende.", "Nueva lista",
+               "Anotá lo que hay que reponer.", "Nueva lista",
                _offer_if(_has_resale), _has(PurchaseList), href="/compras?nueva=1"),
     _challenge("compra", OWNER, 3, "Comprá con tu lista",
-               "Tocá Iniciar compra: al terminar se cargan el gasto y el stock de una.", "Ir a la lista",
+               "El gasto y el stock se cargan solos.", "Ir a la lista",
                _offer_purchase, _done_purchase),
     _challenge("catalogo", OWNER, 7, "Compartí tu catálogo",
-               "Un link con tus productos y precios para mandar por WhatsApp. Te piden directo desde ahí.",
+               "Mandá tus precios por WhatsApp.",
                "Compartir", _offer_catalog, _done_catalog),
     _challenge("a_cuenta", OWNER, 7, "¿Le fiás a alguien?",
-               "Anotá lo que te deben y la app te avisa el día que vence.", "Nuevo cliente",
+               "Anotá lo que te deben.", "Nuevo cliente",
                _yes, _has(Customer), href="/cuentas?nuevo=1"),
     _challenge("codigo", OWNER, 7, "Ponele código o foto a tus productos",
-               "Con el código, vender es escanear. Con la foto, se reconocen de un vistazo.", "Ir a Productos",
+               "Para encontrarlos más rápido.", "Ir a Productos",
                _offer_codes, _done_codes, href="/productos"),
     _challenge("equipo", OWNER, 7, "Sumá a alguien del equipo",
-               "Pasale el código de tu negocio y carga ventas desde su celular.", "Ver el código",
+               "Que cargue ventas desde su celular.", "Ver el código",
                _yes, _done_team, href="/settings"),
     _challenge("asistente", OWNER, 7, "Preguntale a tu asistente de IA",
-               "Conectá tood a tu asistente y preguntale cómo te fue o qué conviene reponer.", "Ver cómo",
+               "Preguntale cómo te fue.", "Ver cómo",
                _yes, _done_assistant, href="/conectar"),
 ]
 
