@@ -34,6 +34,7 @@ EXPENSE_SOURCE_IMPORT = "import"            # scripts/import_<banco>_*.py
 EXPENSE_SOURCE_MORTGAGE = "mortgage"        # cuota de hipoteca sincronizada
 EXPENSE_SOURCE_MCP = "mcp"                  # conector MCP (una IA, a pedido del usuario)
 EXPENSE_SOURCE_RECURRENCE = "recurrence"    # mes a confirmar que generó una serie recurrente
+EXPENSE_SOURCE_PURCHASE = "purchase"        # compra finalizada desde una lista (negocio)
 
 EXPENSE_SOURCES = frozenset({
     EXPENSE_SOURCE_MANUAL,
@@ -47,6 +48,7 @@ EXPENSE_SOURCES = frozenset({
     EXPENSE_SOURCE_MORTGAGE,
     EXPENSE_SOURCE_MCP,
     EXPENSE_SOURCE_RECURRENCE,
+    EXPENSE_SOURCE_PURCHASE,
 })
 
 # Los canales por los que un humano carga un gasto de su bolsillo, en el momento.

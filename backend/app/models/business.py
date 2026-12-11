@@ -484,3 +484,59 @@ class PurchaseListItem(Base):
     qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+PURCHASE_OPEN = "open"
+PURCHASE_DONE = "done"
+
+
+class Purchase(Base):
+    """Una compra hecha desde una lista: se abre, se edita mientras se compra
+    (cantidades y costos, guardados a cada cambio) y al finalizar se vuelve un
+    egreso con su stock. Una lista tiene a lo sumo una en curso."""
+    __tablename__ = "purchases"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'done')", name="ck_purchases_status"),
+        Index(
+            "uq_purchases_open_list", "list_id", unique=True,
+            postgresql_where=text("status = 'open'"), sqlite_where=text("status = 'open'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    # Borrar la lista no borra lo comprado: queda el nombre que tenía.
+    list_id: Mapped[int | None] = mapped_column(
+        ForeignKey("purchase_lists.id", ondelete="SET NULL"), nullable=True, index=True)
+    list_name: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(8), default=PURCHASE_OPEN, server_default=PURCHASE_OPEN)
+    purchase_date: Mapped[date] = mapped_column(Date)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    expense_entry_id: Mapped[int | None] = mapped_column(
+        ForeignKey("expense_entries.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PurchaseLine(Base):
+    """Un renglón de una compra. `item`: un producto o algo anotado, con cantidad
+    y costo unitario. `extra`: un monto suelto que no es mercadería (IVA,
+    percepciones, flete, un descuento en negativo) para que el total cierre con
+    la factura."""
+    __tablename__ = "purchase_lines"
+    __table_args__ = (
+        CheckConstraint("kind IN ('item', 'extra')", name="ck_purchase_lines_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(8), default="item")
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=True, index=True)
+    description: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)

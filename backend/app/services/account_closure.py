@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app_log import AppLog
 from app.models.auth_link_token import AuthLinkToken
-from app.models.business import Customer, CustomerPayment, Payee, PaymentMethod, PriceList, Product, PurchaseList, PurchaseListItem, Sale, SaleLine, StockMovement
+from app.models.business import Customer, CustomerPayment, Payee, PaymentMethod, PriceList, Product, Purchase, PurchaseLine, PurchaseList, PurchaseListItem, Sale, SaleLine, StockMovement
 from app.services.business import product_photos
 from app.models.contact import SharedContact, TenantContact
 from app.models.credit_card import CreditCard, CreditCardItem, CreditCardStatement
@@ -157,6 +157,8 @@ def _tenant_text_columns(tenant_id: int):
         (PriceList, ("name", "name_key"), PriceList.tenant_id == tenant_id),
         (PurchaseList, ("name", "name_key"), PurchaseList.tenant_id == tenant_id),
         (PurchaseListItem, ("description",), PurchaseListItem.tenant_id == tenant_id),
+        (Purchase, ("list_name",), Purchase.tenant_id == tenant_id),
+        (PurchaseLine, ("description",), PurchaseLine.tenant_id == tenant_id),
         # Todos, también los de siempre: seudonimizar "Efectivo" no revela nada
         # y filtrar por clave acá sería otra regla que mantener.
         (PaymentMethod, ("label", "label_key"), PaymentMethod.tenant_id == tenant_id),

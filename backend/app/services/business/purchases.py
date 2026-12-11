@@ -21,7 +21,9 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import Product, PurchaseList, PurchaseListItem
+from app.models.business import (
+    PURCHASE_OPEN, Product, Purchase, PurchaseLine, PurchaseList, PurchaseListItem,
+)
 from app.services.business.common import name_and_key
 from app.services.business.products import assert_owns_product
 
@@ -106,6 +108,13 @@ async def delete_list(db: AsyncSession, pl: PurchaseList) -> None:
     quedan sin lista. Explícito y no sólo por CASCADE: SQLite (los tests) no lo aplica."""
     await db.execute(delete(PurchaseListItem).where(PurchaseListItem.list_id == pl.id))
     await db.execute(update(Product).where(Product.purchase_list_id == pl.id).values(purchase_list_id=None))
+    # La compra en curso se va con la lista; las terminadas quedan, con el nombre que tenía.
+    open_ids = (await db.scalars(select(Purchase.id).where(
+        Purchase.list_id == pl.id, Purchase.status == PURCHASE_OPEN))).all()
+    if open_ids:
+        await db.execute(delete(PurchaseLine).where(PurchaseLine.purchase_id.in_(open_ids)))
+        await db.execute(delete(Purchase).where(Purchase.id.in_(open_ids)))
+    await db.execute(update(Purchase).where(Purchase.list_id == pl.id).values(list_id=None))
     await db.delete(pl)
     await db.flush()
 
