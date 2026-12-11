@@ -949,7 +949,14 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await expect(page.getByTestId("purchase-payee")).toContainText("Nuevo proveedor");
     await page.getByRole("button", { name: /Datos del comprobante/ }).click();
     await page.getByRole("radio", { name: "Factura A" }).click();
-    await page.getByLabel("Punto de venta y número").fill("0001-00001234");
+    // El guion se pone solo, y al salir completa con ceros.
+    const invoice = page.getByLabel("Punto de venta y número");
+    await invoice.pressSequentially("1-1234");
+    await invoice.blur();
+    await expect(invoice).toHaveValue("0001-00001234");
+    await invoice.fill("");
+    await invoice.pressSequentially("000100001234");
+    await expect(invoice).toHaveValue("0001-00001234");
     // Sin actualizar el costo: queda propuesto en Productos.
     await page.getByRole("switch", { name: "Actualizar el costo" }).click();
     await page.getByRole("button", { name: "Elegir cómo pagaste" }).click();

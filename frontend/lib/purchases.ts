@@ -160,3 +160,27 @@ export function lineTotal(l: DraftLine): number | null {
   const q = draftNum(l.qtyText), c = draftNum(l.costText);
   return q === null || c === null ? null : Math.round(q * c * 100) / 100;
 }
+
+/**
+ * El número de un comprobante mientras se tipea: punto de venta, guion y número
+ * ("0001-00001234"). El guion se pone solo después de 4 dígitos, o de 5 si son
+ * 13 (el punto de venta de 5). Si se escribe el guion a mano, se respeta.
+ */
+export function formatInvoiceNumber(raw: string): string {
+  const dash = raw.indexOf("-");
+  if (dash >= 0) {
+    const pv = raw.slice(0, dash).replace(/\D/g, "").slice(0, 5);
+    const n = raw.slice(dash + 1).replace(/\D/g, "").slice(0, 8);
+    return `${pv}-${n}`;
+  }
+  const d = raw.replace(/\D/g, "").slice(0, 13);
+  if (d.length === 13) return `${d.slice(0, 5)}-${d.slice(5)}`;
+  return d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d;
+}
+
+/** Al salir del campo: completa con ceros ("1-1234" → "0001-00001234"). */
+export function padInvoiceNumber(value: string): string {
+  const [pv, n] = value.split("-");
+  if (!pv || !n) return value;
+  return `${pv.padStart(4, "0")}-${n.padStart(8, "0")}`;
+}
