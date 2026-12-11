@@ -55,6 +55,7 @@ test.describe("hogar", () => {
 });
 
 test("negocio nuevo: la bienvenida abre la venta y el cierre sobre Inicio", async ({ browser }) => {
+  test.slow();
   // Una cuenta de negocio recién creada (la de los E2E ya tiene ventas).
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await context.newPage();
@@ -88,6 +89,21 @@ test("negocio nuevo: la bienvenida abre la venta y el cierre sobre Inicio", asyn
     await page.getByRole("button", { name: "¿Preferís anotar el total del día?" }).click();
     await expect(page.getByRole("heading", { name: "Cierre de hoy" })).toBeVisible();
     await expect(page).toHaveURL(/\/dashboard/);
+
+    // Cargado el primer total, Inicio aparece con datos y la guía lo explica
+    // aunque este navegador ya haya visto la de Inicio, y termina en el +.
+    await page.getByLabel("Contado en Efectivo").fill("25.000");
+    await page.getByRole("button", { name: "Cerrar el día" }).click();
+    await expect(page.getByText("Lo vendido hoy")).toBeVisible();
+    for (const title of ["El resultado del mes", "Cómo te fue", "A un toque"]) {
+      await page.getByRole("button", { name: "Siguiente", exact: true }).click();
+      await expect(page.getByText(title, { exact: true })).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Siguiente", exact: true }).click();
+    await expect(page.getByText("Tu próxima venta")).toBeVisible();
+    await expect(page.getByText("Cuando vendas otra cosa, tocá el + y cargala.")).toBeVisible();
+    await page.getByRole("button", { name: "Listo" }).click();
+    await expect(page.getByText("Tu próxima venta")).toHaveCount(0);
 
     // El primer producto con costo lleva a crear la primera lista; sin listas no hay "precios de venta".
     await page.evaluate(() => localStorage.setItem("tour_seen_product-form", "1"));

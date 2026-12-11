@@ -38,6 +38,20 @@ export const homeIntroSteps = ({ hasStock }: { hasStock: boolean }): Step[] => [
   addStep("home-add", "Agregar", "Con el + cargás una venta desde cualquier pantalla."),
 ];
 
+/**
+ * Después de la primera venta del negocio (desde la bienvenida): qué mirar en
+ * Inicio ahora que hay algo, y cómo cargar la próxima. Reemplaza a la de Inicio.
+ */
+export const homeFirstSaleSteps = ({ today }: { today: boolean }): Step[] => [
+  step("home-today", "Lo vendido hoy", today
+    ? "Acá ves lo que vas vendiendo en el día. Hasta las 5 de la mañana sigue contando como el día anterior."
+    : "Acá ves lo que vas vendiendo en el día. La venta que cargaste no es de hoy: la encontrás en el mes, más abajo."),
+  step("home-result", "El resultado del mes", "Lo que vendiste menos lo que gastaste en el mes. En Ver detalle está la cuenta."),
+  step("home-breakdowns", "Cómo te fue", "Cómo te pagaron, lo que más se vendió y en qué se fue la plata, a medida que cargás."),
+  step("home-shortcuts", "A un toque", "Productos, cuentas corrientes, calendario y precios, sin pasar por el menú."),
+  addStep("home-add", "Tu próxima venta", "Cuando vendas otra cosa, tocá el + y cargala."),
+];
+
 export const salesIntroSteps = ({ hasTickets }: { hasTickets: boolean }): Step[] => [
   step("sales-day", "El día", "Con las flechas vas a otro día, por si te faltó cargar algo."),
   step("sales-close", "El cierre", "Cerrá el día contando cuánto hay en la caja. Se precarga con las ventas de cada medio y el día pasa a sumar lo contado."),

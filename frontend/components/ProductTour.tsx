@@ -142,9 +142,13 @@ class TourBoundary extends Component<{ children: React.ReactNode }, { failed: bo
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-export default function ProductTour({ tourId, steps, requireDesktop }: {
+export default function ProductTour({ tourId, steps, requireDesktop, force }: {
   tourId: string;
   steps: Step[];
+  /** Corre aunque ya se haya visto en este navegador: para una guía que dispara
+   *  un hecho que pasa una sola vez (la primera venta de un negocio). Igual corre
+   *  una sola vez por montaje. */
+  force?: boolean;
   /** Skip entirely (without marking as seen) on viewports narrower than md — use
    * when steps target elements only rendered in the desktop Sidebar. */
   requireDesktop?: boolean;
@@ -156,16 +160,18 @@ export default function ProductTour({ tourId, steps, requireDesktop }: {
   // mismo paso.
   const onTop = useIsTopLayer();
   const stepRef = useRef(0);
+  const doneRef = useRef(false);
 
   useEffect(() => {
     if (run || !onTop) return;
-    if (localStorage.getItem(tourSeenKey(tourId))) return;
+    if (doneRef.current) return;
+    if (!force && localStorage.getItem(tourSeenKey(tourId))) return;
     if (requireDesktop && !window.matchMedia("(min-width: 768px)").matches) return;
     // Una guía a la vez: si otra ya está en pantalla, ésta no arranca encima.
     // Queda sin ver, así que aparece la próxima vez que se abra.
     if (runningTours > 0) return;
     setRun(true);
-  }, [tourId, requireDesktop, onTop, run]);
+  }, [tourId, requireDesktop, onTop, run, force]);
 
   const showing = run && onTop;
 
@@ -196,6 +202,7 @@ export default function ProductTour({ tourId, steps, requireDesktop }: {
     if (data.type === "tooltip") stepRef.current = data.index;
     if (data.status === "finished" || data.status === "skipped") {
       localStorage.setItem(tourSeenKey(tourId), "1");
+      doneRef.current = true;
       setRun(false);
     }
   };

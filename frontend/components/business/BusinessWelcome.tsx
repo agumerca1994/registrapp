@@ -44,8 +44,8 @@ export function BusinessWelcome({ tenantName, today, products, onChanged }: {
   tenantName: string;
   today: string;
   products: Product[];
-  /** Después de guardar: Inicio se vuelve a pedir y deja de ser la bienvenida. */
-  onChanged: () => void;
+  /** Después de guardar, con el día que se cargó: Inicio se vuelve a pedir y deja de ser la bienvenida. */
+  onChanged: (day: string) => void;
 }) {
   const reaccionar = useReaccion();
   const [moment, setMoment] = useState<Moment | null>(null);
@@ -131,12 +131,12 @@ export function BusinessWelcome({ tenantName, today, products, onChanged }: {
 
       {selling && (
         <SaleFormModal saleDate={today} products={products}
-          onSaved={() => { setSelling(false); reaccionar("ingreso", "Venta cargada"); onChanged(); }}
+          onSaved={() => { setSelling(false); reaccionar("ingreso", "Venta cargada"); onChanged(today); }}
           onClose={() => setSelling(false)} />
       )}
       {closing && (
         <DailyCloseModal summary={closing.summary} title={closing.title} products={products}
-          onSaved={() => { setClosing(null); onChanged(); }}
+          onSaved={() => { const day = closing.summary.sale_date; setClosing(null); onChanged(day); }}
           onClose={() => setClosing(null)} />
       )}
     </div>
