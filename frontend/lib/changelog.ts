@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.25.5",
+    date: "2026-12-11",
+    notes: [
+      "Compras: en el número del comprobante el guion se pone solo, y al terminar se completa con ceros (0001-00001234).",
+    ],
+  },
+  {
     version: "1.25.4",
     date: "2026-12-11",
     notes: [
