@@ -170,7 +170,7 @@ export default function PurchasePage() {
           {saveState === "saving" ? "Guardando…"
             : saveState === "failed" ? <span className="text-destructive">No se pudo guardar. Fijate la conexión: lo volvemos a intentar.</span>
             : saveState === "saved" ? "Guardado. Podés salir y seguir después."
-            : "Corregí cantidades y costos mientras comprás. Se guarda solo: podés salir y seguir después."}
+            : null}
         </p>
       </div>
 
