@@ -300,7 +300,7 @@ export default function PurchasePage() {
       {finishing && (
         <PurchaseFinishSheet purchaseId={purchase.id} listId={purchase.list_id} listName={purchase.list_name}
           date={date} lines={lines} products={products}
-          onDone={done => {
+          onDone={() => {
             setFinishing(false);
             void reloadPurchaseLists();
             reaccionar("guardado", "Compra cargada");
