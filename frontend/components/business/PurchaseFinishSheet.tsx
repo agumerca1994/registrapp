@@ -72,6 +72,8 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const detailRef = useListMotion<HTMLDivElement>();
+  const [showCosts, setShowCosts] = useState(false);
+  const costsRef = useListMotion<HTMLDivElement>();
 
   useEffect(() => {
     api.get<Payee[]>("/payees").then(r => setPayees(r.data.filter(p => p.kind !== "empleado"))).catch(() => setPayees([]));
@@ -250,14 +252,28 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
                       : "Queda como está. Te lo vamos a proponer en Productos para que lo revises."}
                   </span>
                 </SheetSwitch>
-                <ul className="mt-2 px-1.5 space-y-1 text-sm text-muted-foreground">
-                  {costChanges.map(({ p, cost }) => (
-                    <li key={p.id} className="flex gap-2">
-                      <span className="flex-1 min-w-0 truncate">{p.name}</span>
-                      <span className="tabular-nums">{p.cost === null ? "sin costo" : money(Number(p.cost))} → <span className="text-foreground font-medium">{money(cost)}</span></span>
-                    </li>
-                  ))}
-                </ul>
+                <button type="button" onClick={() => setShowCosts(v => !v)} aria-expanded={showCosts}
+                  className="mt-1 px-1.5 min-h-[40px] w-full flex items-center justify-between gap-2 text-left text-[15px]">
+                  <span className="text-muted-foreground">
+                    {costChanges.length === 1 ? "1 costo cambia" : `${costChanges.length} costos cambian`}
+                  </span>
+                  <span className="flex items-center gap-1 font-semibold text-[#3B2FB3]">
+                    {showCosts ? "Ocultar" : "Ver detalle"}
+                    <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${showCosts ? "rotate-180" : ""}`} />
+                  </span>
+                </button>
+                <div ref={costsRef}>
+                  {showCosts && (
+                    <ul className="px-1.5 pb-1 space-y-1 text-sm text-muted-foreground" data-testid="purchase-cost-changes">
+                      {costChanges.map(({ p, cost }) => (
+                        <li key={p.id} className="flex gap-2">
+                          <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                          <span className="tabular-nums">{p.cost === null ? "sin costo" : money(Number(p.cost))} → <span className="text-foreground font-medium">{money(cost)}</span></span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
             )}
           </div>
