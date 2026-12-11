@@ -937,14 +937,26 @@ test("comprar con una lista: se edita, se retoma y al finalizar sube el stock, e
     await expect(page.getByTestId("purchase-finish-total")).toContainText("18.982");
     // El detalle está cerrado: sólo el total, y se abre si se quiere.
     await expect(page.getByTestId("purchase-summary")).not.toContainText(fresh);
-    await page.getByRole("button", { name: "Ver detalle" }).click();
+    await page.getByTestId("purchase-summary").getByRole("button", { name: "Ver detalle" }).click();
     await expect(page.getByTestId("purchase-summary")).toContainText(fresh);
+    // Los costos que cambian, juntos: el detalle se abre aparte.
+    await expect(page.getByText("1 costo cambia")).toBeVisible();
+    await expect(page.getByTestId("purchase-cost-changes")).toHaveCount(0);
+    await page.getByRole("button", { name: "Ver detalle" }).click();
+    await expect(page.getByTestId("purchase-cost-changes")).toContainText(name);
     // El proveedor arranca en el nombre de la lista, a registrar.
     await expect(page.getByTestId("purchase-payee")).toContainText(listName);
     await expect(page.getByTestId("purchase-payee")).toContainText("Nuevo proveedor");
     await page.getByRole("button", { name: /Datos del comprobante/ }).click();
     await page.getByRole("radio", { name: "Factura A" }).click();
-    await page.getByLabel("Punto de venta y número").fill("0001-00001234");
+    // El guion se pone solo, y al salir completa con ceros.
+    const invoice = page.getByLabel("Punto de venta y número");
+    await invoice.pressSequentially("1-1234");
+    await invoice.blur();
+    await expect(invoice).toHaveValue("0001-00001234");
+    await invoice.fill("");
+    await invoice.pressSequentially("000100001234");
+    await expect(invoice).toHaveValue("0001-00001234");
     // Sin actualizar el costo: queda propuesto en Productos.
     await page.getByRole("switch", { name: "Actualizar el costo" }).click();
     await page.getByRole("button", { name: "Elegir cómo pagaste" }).click();

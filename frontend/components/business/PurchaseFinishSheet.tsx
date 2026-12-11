@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight, ReceiptText } from "lucide-react";
 import api from "@/lib/api";
 import { foldText, formatARS, getErrorMessage } from "@/lib/utils";
 import { qtyWithUnit, type Product } from "@/lib/sales";
-import { draftNum, lineTotal, type DraftLine } from "@/lib/purchases";
+import { draftNum, formatInvoiceNumber, lineTotal, padInvoiceNumber, type DraftLine } from "@/lib/purchases";
 import { useListMotion } from "@/lib/motion";
 import { FIELD, FieldLabel } from "@/components/ui/form";
 import { ChoiceChips } from "@/components/ui/choice-chips";
@@ -236,7 +236,8 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
                       <FieldLabel>Punto de venta y número</FieldLabel>
                       <input className={FIELD} placeholder="0001-00001234" maxLength={30} autoCapitalize="none"
                         inputMode="numeric" aria-label="Punto de venta y número"
-                        value={invoiceNumber} onChange={e => setInvoiceNumber(e.target.value)} />
+                        value={invoiceNumber} onChange={e => setInvoiceNumber(formatInvoiceNumber(e.target.value))}
+                        onBlur={() => setInvoiceNumber(v => padInvoiceNumber(v))} />
                     </label>
                   </div>
                 )}
