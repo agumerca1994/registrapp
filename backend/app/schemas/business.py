@@ -614,6 +614,9 @@ class PurchaseFinishIn(BaseModel):
     update_costs: bool = True
     # Qué pasa con la lista: queda igual, queda vacía o se borra.
     list_action: Literal["keep", "clear", "delete"] = "keep"
+    # El comprobante, opcional.
+    invoice_type: str | None = None
+    invoice_number: str | None = None
 
 
 class PurchaseFinishOut(BaseModel):

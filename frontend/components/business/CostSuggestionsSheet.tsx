@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import api from "@/lib/api";
 import { formatARS, getErrorMessage } from "@/lib/utils";
+import { useReaccion } from "@/components/brand/ToodReaccion";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 
 export interface CostSuggestion {
@@ -84,5 +86,40 @@ export function CostSuggestionsSheet({ items, onDone, onClose }: {
           label={picked.size === 1 ? "Actualizar 1 costo" : `Actualizar ${picked.size} costos`} />
       </form>
     </FormSheet>
+  );
+}
+
+/**
+ * El aviso de que una compra trajo otro costo, con la hoja para revisarlo. Va
+ * en Productos: ahí llega quien finalizó una compra sin actualizar los costos.
+ */
+export function CostSuggestionsNotice({ onChanged }: { onChanged?: () => void }) {
+  const [items, setItems] = useState<CostSuggestion[]>([]);
+  const [open, setOpen] = useState(false);
+  const reaccionar = useReaccion();
+  const load = () => { api.get<CostSuggestion[]>("/price-updates/suggestions").then(r => setItems(r.data)).catch(() => {}); };
+  useEffect(load, []);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} data-testid="cost-suggestions"
+        className="w-full flex items-center gap-3 rounded-[22px] bg-[#EEEBFF] px-4 py-3 text-left active:scale-[0.99] transition-transform">
+        <span className="min-w-0 flex-1 text-[15px] leading-snug text-foreground">
+          {items.length === 1
+            ? <><b className="font-semibold">{items[0].name}</b> te costó distinto en la última compra</>
+            : <><b className="font-semibold">{items.length} productos</b> te costaron distinto en las últimas compras</>}
+        </span>
+        <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" />
+      </button>
+      {open && (
+        <CostSuggestionsSheet items={items} onClose={() => setOpen(false)}
+          onDone={n => {
+            setOpen(false);
+            if (n) reaccionar("guardado", n === 1 ? "Costo actualizado" : `${n} costos actualizados`);
+            load();
+            onChanged?.();
+          }} />
+      )}
+    </>
   );
 }

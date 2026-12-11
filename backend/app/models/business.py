@@ -517,6 +517,9 @@ class Purchase(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # El comprobante, si se cargó: tipo ("A", "B", "C", "Ticket", "Remito", "Otro") y número ("0001-00001234").
+    invoice_type: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    invoice_number: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
 
 class PurchaseLine(Base):

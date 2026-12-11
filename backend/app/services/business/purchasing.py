@@ -32,6 +32,15 @@ from app.services.business.purchases import delete_list
 
 MAX_LINES = 300
 CATEGORY = "Mercadería"
+INVOICE_TYPES = ("A", "B", "C", "Ticket", "Remito", "Otro")
+
+
+def invoice_label(kind: str | None, number: str | None) -> str | None:
+    """"Factura A 0001-00001234", "Ticket 123" o None."""
+    if not kind and not number:
+        return None
+    head = f"Factura {kind}" if kind in ("A", "B", "C") else (kind or "Comprobante")
+    return f"{head} {number}" if number else head
 
 
 async def assert_owns_purchase(db: AsyncSession, tenant_id: int, purchase_id: int) -> Purchase:
@@ -186,8 +195,11 @@ def _summary(lines: list[PurchaseLine], names: dict[int, str]) -> str:
         name = names.get(l.product_id, "") if l.product_id else (l.description or "")
         qty = Decimal(l.qty).normalize()
         parts.append(f"{qty:f} {name}".strip())
-    text = ", ".join(parts)
-    return text if len(text) <= 500 else text[:497] + "…"
+    return ", ".join(parts)
+
+
+def _fit(text: str) -> str:
+    return text if len(text) <= 500 else text[:499] + "…"
 
 
 @dataclass
@@ -200,7 +212,8 @@ class Finished:
 
 async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method: str,
                  payee_id: int | None = None, new_payee_name: str | None = None,
-                 update_costs: bool = True, list_action: str = "keep") -> Finished:
+                 update_costs: bool = True, list_action: str = "keep",
+                 invoice_type: str | None = None, invoice_number: str | None = None) -> Finished:
     """La compra pasa a ser un egreso con su stock. **Sólo flush.**
 
     Un renglón sin cantidad (o en cero) no se compró y no cuenta. Lo que se
@@ -211,6 +224,10 @@ async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method:
         raise HTTPException(422, "Elegí cómo pagaste")
     if list_action not in ("keep", "clear", "delete"):
         raise HTTPException(422, "¿Qué hacemos con la lista?")
+    invoice_type = (invoice_type or "").strip() or None
+    if invoice_type is not None and invoice_type not in INVOICE_TYPES:
+        raise HTTPException(422, "Ese tipo de comprobante no existe")
+    invoice_number = " ".join((invoice_number or "").split())[:30] or None
     lines = await lines_of(db, p.id)
     bought = [l for l in lines if l.kind == "item" and l.qty is not None and l.qty > 0]
     extras = [l for l in lines if l.kind == "extra" and l.amount]
@@ -233,7 +250,8 @@ async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method:
         db, tenant_id=p.tenant_id, user_id=user_id, amount=amount, expense_date=p.purchase_date,
         category_id=await _category_id(db, p.tenant_id, payee),
         description=(payee.name if payee else f"Compra en {p.list_name}")[:255],
-        notes=_summary(bought, names) or None, payment_method=payment_method,
+        notes=_fit(" · ".join(x for x in (invoice_label(invoice_type, invoice_number), _summary(bought, names)) if x)) or None,
+        payment_method=payment_method,
         payee_id=payee.id if payee else None, source=EXPENSE_SOURCE_PURCHASE,
     )
     stock_lines = [_StockLine(l.product_id, Decimal(l.qty), Decimal(l.unit_cost))
@@ -261,6 +279,7 @@ async def finish(db: AsyncSession, p: Purchase, *, user_id: int, payment_method:
     p.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
     p.expense_entry_id = entry.id
     p.user_id = user_id
+    p.invoice_type, p.invoice_number = invoice_type, invoice_number
     await db.flush()
 
     if p.list_id is not None:

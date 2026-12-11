@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
+import { ChevronDown, ChevronRight, ReceiptText } from "lucide-react";
 import api from "@/lib/api";
 import { foldText, formatARS, getErrorMessage } from "@/lib/utils";
 import { qtyWithUnit, type Product } from "@/lib/sales";
 import { draftNum, lineTotal, type DraftLine } from "@/lib/purchases";
-import { FieldLabel, SelectField } from "@/components/ui/form";
+import { useListMotion } from "@/lib/motion";
+import { FIELD, FieldLabel } from "@/components/ui/form";
 import { ChoiceChips } from "@/components/ui/choice-chips";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions, SheetSwitch } from "@/components/movimientos/FormSheet";
+import { PayeePicker, payeeChoiceName, type PayeeChoice } from "./PayeePicker";
 import type { Payee } from "./types";
 
 const money = (v: number) => formatARS(v).replace(/,00$/, "");
@@ -20,16 +23,30 @@ const METHODS = [
   { value: "transferencia", label: "Transferencia" },
 ];
 
-const LIST_ACTIONS = [
-  { value: "keep", label: "Dejarla igual" },
-  { value: "clear", label: "Vaciarla" },
-  { value: "delete", label: "Borrarla" },
+const INVOICE_TYPES = [
+  { value: "A", label: "Factura A" },
+  { value: "B", label: "Factura B" },
+  { value: "C", label: "Factura C" },
+  { value: "Ticket", label: "Ticket" },
+  { value: "Remito", label: "Remito" },
+  { value: "Otro", label: "Otro" },
 ];
 
+const LIST_ACTIONS = [
+  { value: "keep", label: "Dejarla como está", hint: "Para volver a pedir lo mismo." },
+  { value: "clear", label: "Vaciarla", hint: "Queda la lista, sin nada anotado." },
+  { value: "delete", label: "Borrarla", hint: "La compra queda cargada igual." },
+] as const;
+
+type Step = "review" | "pay" | "list";
+
 /**
- * Cerrar una compra: el resumen de lo que se compró, a quién (y si se lo
- * registra como proveedor), cómo se pagó, si los costos nuevos pasan a los
- * productos y qué queda de la lista. Al confirmar, sube el stock y se carga el egreso.
+ * Cerrar una compra, en tres pasos:
+ * 1. el total (el detalle se abre si se quiere), a quién se le compró, el
+ *    comprobante (opcional) y si los costos nuevos pasan a los productos;
+ * 2. cómo se pagó, con botones grandes como al cobrar una venta;
+ * 3. qué pasa con la lista, que es la confirmación: cada opción finaliza.
+ * Si no se actualizan los costos, Productos y Precios los proponen después.
  */
 export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines, products, onDone, onClose }: {
   purchaseId: number;
@@ -41,21 +58,29 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
   onDone: (r: { listKept: boolean }) => void;
   onClose: () => void;
 }) {
-  const [payees, setPayees] = useState<Payee[]>([]);
-  const [who, setWho] = useState("");
-  const [otherId, setOtherId] = useState("");
+  const [step, setStep] = useState<Step>("review");
+  const [payees, setPayees] = useState<Payee[] | null>(null);
+  const [payee, setPayee] = useState<PayeeChoice | undefined>(undefined);
+  const [picking, setPicking] = useState(false);
+  const [showDetail, setShowDetail] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [invoiceType, setInvoiceType] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
   const [method, setMethod] = useState("");
   const [updateCosts, setUpdateCosts] = useState(true);
-  const [listAction, setListAction] = useState("keep");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const detailRef = useListMotion<HTMLDivElement>();
 
   useEffect(() => {
-    api.get<Payee[]>("/payees").then(r => setPayees(r.data.filter(p => p.kind !== "empleado"))).catch(() => {});
+    api.get<Payee[]>("/payees").then(r => setPayees(r.data.filter(p => p.kind !== "empleado"))).catch(() => setPayees([]));
   }, []);
-  const matched = payees.find(p => foldText(p.name) === foldText(listName));
-  // Sin elegir todavía: el proveedor que se llama como la lista, o registrarlo.
-  useEffect(() => { if (!who) setWho(matched ? `p${matched.id}` : "nuevo"); }, [matched, who]);
+  // Sin elegir todavía: el proveedor que se llama como la lista, o registrarlo con ese nombre.
+  useEffect(() => {
+    if (payees === null || payee !== undefined) return;
+    const matched = payees.find(p => foldText(p.name) === foldText(listName));
+    setPayee(matched ? { id: matched.id, name: matched.name } : { newName: listName });
+  }, [payees, payee, listName]);
 
   const productOf = (pid: number | null) => products.find(p => p.id === pid);
   const bought = lines.filter(l => l.kind === "item" && (draftNum(l.qtyText) ?? 0) > 0);
@@ -74,22 +99,18 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
     });
   }, [bought]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const whoOptions = [
-    ...(matched ? [{ value: `p${matched.id}`, label: matched.name }] : [{ value: "nuevo", label: `Registrar a ${listName}` }]),
-    ...(payees.some(p => p.id !== matched?.id) ? [{ value: "otro", label: "Otro proveedor" }] : []),
-    { value: "ninguno", label: "Sin proveedor" },
-  ];
-
-  const finish = async () => {
+  const finish = async (payMethod: string, listAction: string) => {
     setSaving(true);
     setError("");
     try {
       await api.post(`/purchases/${purchaseId}/finish`, {
-        payment_method: method,
-        payee_id: who.startsWith("p") ? Number(who.slice(1)) : who === "otro" && otherId ? Number(otherId) : null,
-        new_payee_name: who === "nuevo" ? listName : null,
+        payment_method: payMethod,
+        payee_id: payee && "id" in payee ? payee.id : null,
+        new_payee_name: payee && "newName" in payee ? payee.newName : null,
         update_costs: updateCosts,
         list_action: listId ? listAction : "keep",
+        invoice_type: invoiceType || null,
+        invoice_number: invoiceNumber.trim() || null,
       });
       onDone({ listKept: listAction !== "delete" });
     } catch (err) {
@@ -98,108 +119,195 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
     }
   };
 
+  const pay = (m: string) => {
+    setMethod(m);
+    if (listId) setStep("list");
+    else void finish(m, "keep");
+  };
+
   const problem = bought.length === 0 && extras.length === 0 ? "Cargá la cantidad y el costo de lo que compraste."
     : missingCost.length ? `Falta el costo de ${missingCost.map(l => productOf(l.product_id)?.name ?? (l.description || "un renglón")).join(", ")}.`
     : missingName.length ? "Hay un renglón sin decir qué es."
     : total <= 0 ? "El total tiene que ser mayor a cero."
     : null;
 
-  return (
-    <FormSheet title="Finalizar compra" onClose={onClose}>
-      <form onSubmit={e => { e.preventDefault(); void finish(); }} className={FORM_SHEET_FORM}>
-        <div className={FORM_SHEET_BODY}>
-          <section className="rounded-[22px] bg-white/70 border border-white/80 px-4 py-3" data-testid="purchase-summary">
-            <p className="text-sm text-muted-foreground">
-              {listName}, {date ? format(parseISO(date), "d 'de' MMMM", { locale: es }) : ""}
-            </p>
-            <ul className="mt-2 space-y-1.5">
-              {bought.map(l => {
-                const p = productOf(l.product_id);
-                const q = draftNum(l.qtyText)!;
-                const c = draftNum(l.costText);
-                return (
-                  <li key={l.key} className="flex items-baseline gap-3 text-[15px]">
-                    <span className="flex-1 min-w-0">
-                      <span className="block truncate font-medium">{p?.name ?? l.description}</span>
-                      <span className="block text-sm text-muted-foreground tabular-nums">
-                        {qtyWithUnit(q, p?.unit ?? "unidad")} × {c === null ? "sin costo" : money(c)}
-                        {!p && l.addToStock && " · producto nuevo"}
-                      </span>
-                    </span>
-                    <span className="tabular-nums">{lineTotal(l) === null ? "—" : money(lineTotal(l)!)}</span>
-                  </li>
-                );
-              })}
-              {extras.map(l => (
-                <li key={l.key} className="flex items-baseline gap-3 text-[15px]">
-                  <span className="flex-1 min-w-0 truncate">{l.description || "Otro"}</span>
-                  <span className="tabular-nums">{money(lineTotal(l) ?? 0)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-2.5 pt-2.5 border-t border-ink/[0.08] flex items-baseline justify-between">
-              <span className="font-semibold">Total</span>
-              <span className="text-[19px] font-semibold tabular-nums" data-testid="purchase-finish-total">{money(total)}</span>
-            </div>
-            {skipped > 0 && (
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                {skipped === 1 ? "Un renglón sin cantidad no se cuenta" : `${skipped} renglones sin cantidad no se cuentan`}: no se compró.
-              </p>
-            )}
-          </section>
+  const counts = [
+    bought.length === 1 ? "1 producto" : `${bought.length} productos`,
+    ...(extras.length ? [extras.length === 1 ? (extras[0].description || "1 recargo") : `${extras.length} recargos`] : []),
+  ].join(" · ");
+  const payeeName = payee === undefined ? "…" : payeeChoiceName(payee);
+  const invoiceText = invoiceType || invoiceNumber.trim()
+    ? [INVOICE_TYPES.find(t => t.value === invoiceType)?.label, invoiceNumber.trim()].filter(Boolean).join(" ")
+    : null;
+  const methodLabel = METHODS.find(m => m.value === method)?.label ?? "";
+  const bigButton = "min-h-[64px] rounded-[20px] border border-border bg-card px-3 py-2 text-[16px] font-semibold text-center leading-tight active:scale-[0.97] transition-transform duration-100 disabled:opacity-50";
 
-          <div>
-            <FieldLabel>¿A quién le compraste?</FieldLabel>
-            <ChoiceChips ariaLabel="A quién le compraste" wrap value={who} onChange={setWho} options={whoOptions} />
-            {who === "otro" && (
-              <div className="mt-2">
-                <SelectField value={otherId} onChange={setOtherId} placeholder="Elegí el proveedor"
-                  options={payees.filter(p => p.id !== matched?.id).map(p => ({ value: String(p.id), label: p.name }))} />
+  return (
+    <>
+      <FormSheet title="Finalizar compra" onClose={onClose}>
+        <form onSubmit={e => { e.preventDefault(); setError(""); setStep("pay"); }} className={FORM_SHEET_FORM}>
+          <div className={FORM_SHEET_BODY}>
+            <section className="rounded-[22px] bg-white/70 border border-white/80 px-4 py-3" data-testid="purchase-summary">
+              <p className="text-sm text-muted-foreground truncate">
+                {listName}, {date ? format(parseISO(date), "d 'de' MMMM", { locale: es }) : ""}
+              </p>
+              <p className="mt-0.5 tabular-nums text-[34px] font-medium leading-tight tracking-[-0.03em] text-foreground"
+                data-testid="purchase-finish-total">{money(total)}</p>
+              <button type="button" onClick={() => setShowDetail(v => !v)} aria-expanded={showDetail}
+                className="mt-1 -mx-1 px-1 min-h-[40px] w-[calc(100%+0.5rem)] flex items-center justify-between gap-2 text-left text-[15px]">
+                <span className="text-muted-foreground">{counts}</span>
+                <span className="flex items-center gap-1 font-semibold text-[#3B2FB3]">
+                  {showDetail ? "Ocultar" : "Ver detalle"}
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${showDetail ? "rotate-180" : ""}`} />
+                </span>
+              </button>
+              <div ref={detailRef}>
+                {showDetail && (
+                  <ul className="mt-1 pt-2 border-t border-ink/[0.08] space-y-1.5">
+                    {bought.map(l => {
+                      const p = productOf(l.product_id);
+                      const q = draftNum(l.qtyText)!;
+                      const c = draftNum(l.costText);
+                      return (
+                        <li key={l.key} className="flex items-baseline gap-3 text-[15px]">
+                          <span className="flex-1 min-w-0">
+                            <span className="block truncate font-medium">{p?.name ?? l.description}</span>
+                            <span className="block text-sm text-muted-foreground tabular-nums">
+                              {qtyWithUnit(q, p?.unit ?? "unidad")} × {c === null ? "sin costo" : money(c)}
+                              {!p && l.addToStock && " · producto nuevo"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">{lineTotal(l) === null ? "—" : money(lineTotal(l)!)}</span>
+                        </li>
+                      );
+                    })}
+                    {extras.map(l => (
+                      <li key={l.key} className="flex items-baseline gap-3 text-[15px]">
+                        <span className="flex-1 min-w-0 truncate">{l.description || "Otro"}</span>
+                        <span className="tabular-nums">{money(lineTotal(l) ?? 0)}</span>
+                      </li>
+                    ))}
+                    {skipped > 0 && (
+                      <li className="pt-1 text-sm text-muted-foreground">
+                        {skipped === 1 ? "Un renglón sin cantidad no se cuenta" : `${skipped} renglones sin cantidad no se cuentan`}: no se compró.
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            </section>
+
+            <div className="rounded-[22px] bg-white/70 border border-white/80 px-4 divide-y divide-ink/[0.08]">
+              <button type="button" onClick={() => setPicking(true)} data-testid="purchase-payee"
+                className="w-full min-h-[60px] py-2 flex items-center gap-3 text-left">
+                <span className="flex-1 min-w-0">
+                  <span className="block text-xs text-muted-foreground">Proveedor</span>
+                  <span className={`block text-[15.5px] font-semibold truncate ${payeeName ? "text-foreground" : "text-muted-foreground"}`}>
+                    {payeeName ?? "Sin proveedor"}
+                  </span>
+                  {payee && "newName" in payee && (
+                    <span className="block text-sm text-muted-foreground">Se registra en Proveedores.</span>
+                  )}
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" />
+              </button>
+
+              <div>
+                <button type="button" onClick={() => setInvoiceOpen(v => !v)} aria-expanded={invoiceOpen}
+                  className="w-full min-h-[60px] py-2 flex items-center gap-3 text-left">
+                  <ReceiptText className="w-[18px] h-[18px] shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15.5px] font-semibold text-foreground">Datos del comprobante</span>
+                    <span className="block text-sm text-muted-foreground truncate">{invoiceText ?? "Opcional"}</span>
+                  </span>
+                  <ChevronDown className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform duration-200 ${invoiceOpen ? "rotate-180" : ""}`} />
+                </button>
+                {invoiceOpen && (
+                  <div className="pb-3 space-y-2.5">
+                    <ChoiceChips ariaLabel="Tipo de comprobante" wrap value={invoiceType}
+                      onChange={v => setInvoiceType(v === invoiceType ? "" : v)} options={INVOICE_TYPES} />
+                    <label className="block">
+                      <FieldLabel>Punto de venta y número</FieldLabel>
+                      <input className={FIELD} placeholder="0001-00001234" maxLength={30} autoCapitalize="none"
+                        inputMode="numeric" aria-label="Punto de venta y número"
+                        value={invoiceNumber} onChange={e => setInvoiceNumber(e.target.value)} />
+                    </label>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {costChanges.length > 0 && (
+              <div>
+                <SheetSwitch checked={updateCosts} onChange={() => setUpdateCosts(v => !v)}
+                  title={costChanges.length === 1 ? "Actualizar el costo" : `Actualizar el costo de ${costChanges.length} productos`}>
+                  <span className="block text-sm text-muted-foreground">
+                    {updateCosts ? "Tus listas de precios calculan el precio de venta con el costo nuevo."
+                      : "Queda como está. Te lo vamos a proponer en Productos para que lo revises."}
+                  </span>
+                </SheetSwitch>
+                <ul className="mt-2 px-1.5 space-y-1 text-sm text-muted-foreground">
+                  {costChanges.map(({ p, cost }) => (
+                    <li key={p.id} className="flex gap-2">
+                      <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                      <span className="tabular-nums">{p.cost === null ? "sin costo" : money(Number(p.cost))} → <span className="text-foreground font-medium">{money(cost)}</span></span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
-            {who === "nuevo" && (
-              <p className="mt-1 px-1.5 text-sm text-muted-foreground">Queda en Proveedores, y la próxima compra ya lo sabe.</p>
-            )}
           </div>
+          {problem && <p role="alert" className="mx-3.5 mb-1 text-sm text-destructive">{problem}</p>}
+          <FormSheetActions onCancel={onClose} saving={false} disabled={!!problem || payee === undefined} label="Elegir cómo pagaste" />
+        </form>
+      </FormSheet>
 
-          <div>
-            <FieldLabel>¿Cómo pagaste?</FieldLabel>
-            <ChoiceChips ariaLabel="Cómo pagaste" wrap value={method} onChange={setMethod} options={METHODS} />
+      {picking && payees && (
+        <PayeePicker payees={payees} current={payee ?? null}
+          onPick={c => { setPayee(c); setPicking(false); }} onClose={() => setPicking(false)} />
+      )}
+
+      {step === "pay" && (
+        <FormSheet stacked title="¿Cómo pagaste?" onClose={() => setStep("review")}>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 pb-3.5 space-y-3">
+            <p className="px-1.5 tabular-nums text-[34px] font-medium leading-tight tracking-[-0.03em] text-foreground">{money(total)}</p>
+            <div className="grid grid-cols-2 gap-2" data-testid="purchase-methods">
+              {METHODS.map((m, i) => (
+                <button key={m.value} type="button" disabled={saving} onClick={() => pay(m.value)}
+                  className={`${bigButton} ${i === METHODS.length - 1 && METHODS.length % 2 ? "col-span-2" : ""}`}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <p className="px-1.5 text-sm text-muted-foreground">Con tarjeta de crédito, cargá el gasto en Egresos y el stock a mano.</p>
+            {error && !listId && <p role="alert" className="px-1.5 text-sm text-destructive">{error}</p>}
           </div>
+        </FormSheet>
+      )}
 
-          {costChanges.length > 0 && (
-            <div>
-              <SheetSwitch checked={updateCosts} onChange={() => setUpdateCosts(v => !v)}
-                title={costChanges.length === 1 ? "Actualizar el costo" : `Actualizar el costo de ${costChanges.length} productos`}>
-                <span className="block text-sm text-muted-foreground">Tus listas de precios calculan el precio de venta con el costo nuevo.</span>
-              </SheetSwitch>
-              <ul className="mt-2 px-1.5 space-y-1 text-sm text-muted-foreground">
-                {costChanges.map(({ p, cost }) => (
-                  <li key={p.id} className="flex gap-2">
-                    <span className="flex-1 min-w-0 truncate">{p.name}</span>
-                    <span className="tabular-nums">{p.cost === null ? "sin costo" : money(Number(p.cost))} → <span className="text-foreground font-medium">{money(cost)}</span></span>
-                  </li>
-                ))}
-              </ul>
+      {step === "list" && (
+        <FormSheet stacked title="¿Y la lista para la próxima?" onClose={() => setStep("pay")}>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 pb-3.5 space-y-3">
+            <p className="px-1.5 text-[15px] text-muted-foreground">
+              {listName}. Pagaste <b className="font-semibold text-foreground tabular-nums">{money(total)}</b> con {methodLabel.toLowerCase()}.
+            </p>
+            <div className="space-y-2" data-testid="purchase-list-actions">
+              {LIST_ACTIONS.map(a => (
+                <button key={a.value} type="button" disabled={saving} onClick={() => void finish(method, a.value)}
+                  className="w-full min-h-[64px] rounded-[20px] border border-border bg-card px-4 py-2.5 text-left active:scale-[0.98] transition-transform duration-100 disabled:opacity-50">
+                  <span className="block text-[16px] font-semibold text-foreground">{a.label}</span>
+                  <span className="block text-sm text-muted-foreground">{a.hint}</span>
+                </button>
+              ))}
             </div>
-          )}
-
-          {listId && (
-            <div>
-              <FieldLabel>¿Y la lista para la próxima?</FieldLabel>
-              <ChoiceChips ariaLabel="Qué hacer con la lista" wrap value={listAction} onChange={setListAction} options={LIST_ACTIONS} />
-              <p className="mt-1 px-1.5 text-sm text-muted-foreground">
-                {listAction === "keep" ? "Queda como está, para volver a pedir lo mismo."
-                  : listAction === "clear" ? "Queda la lista, sin nada anotado."
-                  : "La compra queda cargada igual."}
-              </p>
-            </div>
-          )}
-        </div>
-        {(error || problem) && <p role="alert" className="mx-3.5 mb-1 text-sm text-destructive">{error || problem}</p>}
-        <FormSheetActions onCancel={onClose} saving={saving}
-          disabled={!!problem || !method || (who === "otro" && !otherId)} label="Finalizar compra" />
-      </form>
-    </FormSheet>
+            <button type="button" onClick={() => setStep("pay")} disabled={saving}
+              className="min-h-[44px] px-1.5 text-[15px] font-semibold text-[#3B2FB3]">
+              {saving ? "Guardando…" : "Volver"}
+            </button>
+            {error && <p role="alert" className="px-1.5 text-sm text-destructive">{error}</p>}
+          </div>
+        </FormSheet>
+      )}
+    </>
   );
 }
