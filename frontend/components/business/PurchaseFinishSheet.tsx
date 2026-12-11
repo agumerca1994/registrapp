@@ -34,9 +34,8 @@ const INVOICE_TYPES = [
 ];
 
 const LIST_ACTIONS = [
-  { value: "keep", label: "Dejarla como está", hint: "Para volver a pedir lo mismo." },
-  { value: "clear", label: "Vaciarla", hint: "Queda la lista, sin nada anotado." },
-  { value: "delete", label: "Borrarla", hint: "La compra queda cargada igual." },
+  { value: "keep", label: "Sí, mantenerla", hint: "Para volver a comprar lo mismo. Podés agregarle productos nuevos." },
+  { value: "delete", label: "No, borrarla", hint: "La compra queda cargada, pero para la próxima vas a tener que armar una lista nueva." },
 ] as const;
 
 type Step = "review" | "pay" | "list";
@@ -306,7 +305,7 @@ export function PurchaseFinishSheet({ purchaseId, listId, listName, date, lines,
       )}
 
       {step === "list" && (
-        <FormSheet stacked title="¿Y la lista para la próxima?" onClose={() => setStep("pay")}>
+        <FormSheet stacked title="¿Vas a volver a comprar con esta lista?" onClose={() => setStep("pay")}>
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 pb-3.5 space-y-3">
             <p className="px-1.5 text-[15px] text-muted-foreground">
               {listName}. Pagaste <b className="font-semibold text-foreground tabular-nums">{money(total)}</b> con {methodLabel.toLowerCase()}.
