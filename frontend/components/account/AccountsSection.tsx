@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Plus } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  AccountError, MAX_ACCOUNTS, activeSlot, addAccount, savedAccounts, switchTo, type SavedAccount,
+  AccountError, MAX_ACCOUNTS, activeSlot, addAccount, savedAccounts, switchTo, takeAddError, type SavedAccount,
 } from "@/lib/accounts";
 import { GoogleAvatar } from "./GoogleAvatar";
 import { accountLine } from "./AccountSwitchCards";
@@ -24,6 +24,7 @@ export function AccountsSection() {
   useEffect(() => {
     setList(savedAccounts());
     setCurrent(activeSlot());
+    setError(takeAddError());
   }, []);
 
   const me = list.find(a => a.slot === current);

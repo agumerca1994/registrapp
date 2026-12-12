@@ -11,13 +11,35 @@
  * otra (clientes, medios de pago, listas de compras, resúmenes).
  */
 import type { Auth, User } from "firebase/auth";
-import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect, signOut } from "firebase/auth";
 import { authFor } from "./firebase";
 
 export const MAX_ACCOUNTS = 3;
 const SLOTS = ["default", "acc1", "acc2"] as const;
 const LIST_KEY = "tood:accounts";
 const ACTIVE_KEY = "tood:active-account";
+// El lugar de la cuenta que se está agregando por redirección (ver addAccount).
+const ADDING_KEY = "tood:adding-account";
+// Lo que salió mal al volver de Google, para mostrarlo en "Tu cuenta".
+const ADD_ERROR_KEY = "tood:add-account-error";
+
+/** El aviso de un "Agregar cuenta" que volvió de Google sin agregar nada (se lee una vez). */
+export function takeAddError(): string | null {
+  try {
+    const msg = localStorage.getItem(ADD_ERROR_KEY);
+    if (msg) localStorage.removeItem(ADD_ERROR_KEY);
+    return msg;
+  } catch {
+    return null;
+  }
+}
+
+/** La app instalada (pantalla de inicio): ahí una ventana aparte no vuelve. */
+function installedApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const ios = (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+  return ios || window.matchMedia("(display-mode: standalone)").matches;
+}
 
 export interface SavedAccount {
   slot: string;
@@ -80,6 +102,7 @@ export function activeAuth(): Auth {
  * cerraron y, si el activo quedó sin sesión, pasa al primero que tenga.
  */
 export async function restoreAccounts(): Promise<void> {
+  await finishRedirectAdd();
   const list = read();
   const alive: SavedAccount[] = [];
   for (const acc of list) {
@@ -150,8 +173,46 @@ export async function addAccount(): Promise<void> {
   const a = authFor(slot);
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
+  // En la app instalada (sobre todo en el iPhone) la ventana de Google se abre
+  // aparte y no le puede devolver el resultado a la app: quedaba esperando
+  // para siempre. Ahí se va a Google y se vuelve en la misma pantalla, y el
+  // arranque (restoreAccounts → finishRedirectAdd) termina de agregarla.
+  if (installedApp()) {
+    try { localStorage.setItem(ADDING_KEY, slot); } catch { /* storage bloqueado */ }
+    await signInWithRedirect(a, provider);
+    return;
+  }
   const { user } = await signInWithPopup(a, provider);
   await finishAdd(slot, user);
+}
+
+/** La vuelta de Google en la app instalada: agrega la cuenta que se eligió. */
+async function finishRedirectAdd(): Promise<void> {
+  let slot: string | null = null;
+  try { slot = localStorage.getItem(ADDING_KEY); } catch { return; }
+  if (!slot || !SLOTS.includes(slot as (typeof SLOTS)[number])) return;
+  try { localStorage.removeItem(ADDING_KEY); } catch { /* storage bloqueado */ }
+  const result = await getRedirectResult(authFor(slot)).catch(() => null);
+  const user = result?.user ?? authFor(slot).currentUser;
+  if (!user) {
+    try { localStorage.setItem(ADD_ERROR_KEY, "No se agregó la cuenta. Probá de nuevo."); } catch { /* */ }
+    return;
+  }
+  const dup = read().find(acc => acc.uid === user.uid && acc.slot !== slot);
+  if (dup) {
+    // Ya estaba en el dispositivo: se cierra la sesión repetida y se queda donde estaba.
+    await signOut(authFor(slot)).catch(() => {});
+    try {
+      localStorage.setItem(ADD_ERROR_KEY, `${user.email ?? "Esa cuenta"} ya está en este dispositivo.`);
+    } catch { /* storage bloqueado */ }
+    return;
+  }
+  const prevSlot = activeSlot();
+  await authFor(prevSlot).authStateReady();
+  const prev = authFor(prevSlot).currentUser;
+  if (prev && prevSlot !== slot && !read().some(acc => acc.uid === prev.uid)) rememberActive(prev, undefined, prevSlot);
+  setActive(slot);
+  rememberActive(user, undefined, slot);
 }
 
 /** Lo que sigue al login de una cuenta nueva (también lo usan los E2E). */
