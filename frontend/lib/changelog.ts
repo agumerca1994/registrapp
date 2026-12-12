@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.28.3",
+    date: "2026-12-12",
+    notes: [
+      "Los avisos llegan a los últimos 5 celulares o computadoras donde abriste tood.",
+    ],
+  },
+  {
     version: "1.28.2",
     date: "2026-12-12",
     notes: [
