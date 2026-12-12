@@ -12,7 +12,7 @@
  */
 import type { Auth, User } from "firebase/auth";
 import { GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect, signOut } from "firebase/auth";
-import { authFor } from "./firebase";
+import { authFor, persistenceReady } from "./firebase";
 
 export const MAX_ACCOUNTS = 3;
 const SLOTS = ["default", "acc1", "acc2"] as const;
@@ -102,6 +102,7 @@ export function activeAuth(): Auth {
  * cerraron y, si el activo quedó sin sesión, pasa al primero que tenga.
  */
 export async function restoreAccounts(): Promise<void> {
+  await persistenceReady.catch(() => {});
   await finishRedirectAdd();
   const list = read();
   const alive: SavedAccount[] = [];
@@ -213,6 +214,9 @@ async function finishRedirectAdd(): Promise<void> {
   if (prev && prevSlot !== slot && !read().some(acc => acc.uid === prev.uid)) rememberActive(prev, undefined, prevSlot);
   setActive(slot);
   rememberActive(user, undefined, slot);
+  // Google vuelve a la pantalla desde la que se fue (Configuración); la cuenta
+  // nueva arranca en Inicio, como al pasar de una cuenta a otra.
+  if (window.location.pathname !== "/dashboard") window.location.replace("/dashboard");
 }
 
 /** Lo que sigue al login de una cuenta nueva (también lo usan los E2E). */
