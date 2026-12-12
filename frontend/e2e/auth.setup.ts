@@ -99,6 +99,11 @@ async function authenticate(page: import("@playwright/test").Page, opts: {
     }
   });
 
+  // Al cargar la página Firebase pasa la sesión por IndexedDB y la devuelve a
+  // localStorage: guardar en el medio dejaba el archivo sin sesión y las pruebas
+  // que lo usan arrancaban en el login.
+  await page.evaluate(() => (window as unknown as E2EWindow).__e2e.ready);
+  await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("firebase:authUser:")));
   await page.context().storageState({ path: file });
 }
 

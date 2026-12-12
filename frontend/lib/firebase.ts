@@ -45,6 +45,15 @@ export const googleProvider = new GoogleAuthProvider();
  * entrar. Las otras son apps de Firebase con nombre, y cada una guarda su
  * propia sesión.
  */
+// Con el emulador, cuándo cada sesión con nombre ya pasó a localStorage (ver abajo).
+const namedReady: Record<string, Promise<void>> = {};
+
+/** Lista cuando la sesión de ese lugar ya se puede leer. */
+export function slotReady(slot: string): Promise<void> {
+  authFor(slot);
+  return slot === "default" ? persistenceReady : (namedReady[slot] ?? Promise.resolve());
+}
+
 export function authFor(slot: string): Auth {
   if (slot === "default") return auth;
   const named = getApps().find(a => a.name === slot) ? getApp(slot) : initializeApp(firebaseConfig, slot);
@@ -52,7 +61,7 @@ export function authFor(slot: string): Auth {
   if (useEmulator && !(a as unknown as { _tood?: boolean })._tood) {
     (a as unknown as { _tood?: boolean })._tood = true;
     connectAuthEmulator(a, "http://127.0.0.1:9099", { disableWarnings: true });
-    void setPersistence(a, browserLocalPersistence);
+    namedReady[slot] = setPersistence(a, browserLocalPersistence);
   }
   return a;
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import api from "@/lib/api";
-import { activeSlot, switchTo } from "@/lib/accounts";
+import { activeSlot, addSpace, switchTo, toSpaces } from "@/lib/accounts";
 import { FIELD, FieldLabel, SegmentedToggle } from "@/components/ui/form";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 
@@ -32,6 +32,7 @@ export function NewSpaceSheet({ onClose }: { onClose: () => void }) {
       const { data } = mode === "create"
         ? await api.post("/spaces", { kind, name: name.trim() })
         : await api.post("/spaces/join", { code: code.trim().toUpperCase() });
+      addSpace(activeSlot(), toSpaces([data])[0]);
       switchTo(activeSlot(), data.tenant_id);
     } catch (err) {
       setSaving(false);
