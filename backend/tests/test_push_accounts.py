@@ -69,6 +69,38 @@ async def test_a_shared_device_says_which_account_and_opens_it(db, monkeypatch):
     by_token = {m.token: m for m in sent}
     shared = by_token["tok-123456"]
     assert shared.notification.title == "Rotisería · ¿Vendiste algo?"
-    assert shared.data == {"url": "/ventas?nueva=1&cuenta=local"}
+    assert shared.data == {"url": "/ventas?nueva=1&cuenta=local&espacio=2"}
     alone = by_token["solo-del-local"]
     assert alone.notification.title == "¿Vendiste algo?" and alone.data == {"url": "/ventas?nueva=1"}
+
+
+async def test_every_space_of_a_person_gets_the_device(db):
+    db.add_all([Tenant(id=1, name="Casa Gómez"), Tenant(id=2, name="Rotisería", kind="business")])
+    db.add_all([
+        User(id=1, tenant_id=1, firebase_uid="ana", email="a@a.com"),
+        User(id=2, tenant_id=2, firebase_uid="ana", email="a@a.com", space_default=False),
+    ])
+    await db.flush()
+    await push.register_token(db, user_id=1, tenant_id=1, token="tok-123456", platform="web", accounts=["ana"])
+    assert await _owners(db) == [1, 2]
+    # Un cliente viejo (sin la lista) tampoco se lo saca a los otros espacios.
+    await push.register_token(db, user_id=2, tenant_id=2, token="tok-123456", platform="web")
+    assert await _owners(db) == [1, 2]
+    await push.unregister_token(db, "tok-123456", 1)
+    assert await _owners(db) == []
+
+
+async def test_a_person_keeps_at_most_five_devices(db):
+    from datetime import datetime, timedelta
+    db.add(Tenant(id=1, name="Casa"))
+    db.add(User(id=1, tenant_id=1, firebase_uid="ana", email="a@a.com"))
+    await db.flush()
+    base = datetime(2026, 12, 1)
+    for i in range(5):
+        db.add(DeviceToken(tenant_id=1, user_id=1, token=f"viejo-{i:06d}", platform="web",
+                           last_seen_at=base + timedelta(days=i)))
+    await db.flush()
+    await push.register_token(db, user_id=1, tenant_id=1, token="nuevo-123456", platform="web")
+    tokens = sorted((await db.scalars(select(DeviceToken.token))).all())
+    assert len(tokens) == 5
+    assert "viejo-000000" not in tokens and "nuevo-123456" in tokens

@@ -40,51 +40,101 @@ async def tokens_for_users(db: AsyncSession, user_ids: list[int]) -> list[Device
         select(DeviceToken)
         .join(User, User.id == DeviceToken.user_id)
         .where(DeviceToken.user_id.in_(user_ids), User.paused_at.is_(None))
+        # Un aviso puede ir a otro espacio de quien hace el pedido (core/spaces.py).
+        .execution_options(tood_all_spaces=True)
     )
     return list(rows.all())
+
+
+# Hasta cuántos celulares o navegadores reciben los avisos de una persona
+# (decisión del usuario, 2026-12-12). Pasado el tope, deja de recibirlos el que
+# hace más tiempo que no se abre.
+MAX_DEVICES = 5
+
+
+async def _same_person(db: AsyncSession, user_id: int) -> list[int]:
+    """Las filas de la misma persona: sus espacios (core/spaces.py)."""
+    uid = await db.scalar(select(User.firebase_uid).where(User.id == user_id)
+                          .execution_options(tood_all_spaces=True))
+    if uid is None:
+        return [user_id]
+    ids = await db.scalars(
+        select(User.id).where(User.firebase_uid == uid, User.deleted_at.is_(None))
+        .execution_options(tood_all_spaces=True)
+    )
+    found = list(ids.all())
+    return found if user_id in found else [user_id, *found]
+
+
+async def _upsert(db: AsyncSession, *, user_id: int, token: str, platform: str | None) -> DeviceToken:
+    tenant_id = await db.scalar(select(User.tenant_id).where(User.id == user_id)
+                                .execution_options(tood_all_spaces=True))
+    existing = await db.scalar(select(DeviceToken).where(
+        DeviceToken.token == token, DeviceToken.user_id == user_id))
+    if existing:
+        existing.tenant_id = tenant_id
+        existing.platform = platform or existing.platform
+        existing.last_seen_at = func.now()
+        return existing
+    row = DeviceToken(user_id=user_id, tenant_id=tenant_id, token=token, platform=platform)
+    db.add(row)
+    return row
+
+
+async def _cap_devices(db: AsyncSession, ids: list[int], token: str) -> None:
+    """Deja los MAX_DEVICES dispositivos de la persona abiertos más recientemente."""
+    rows = (await db.execute(
+        select(DeviceToken.token, func.max(DeviceToken.last_seen_at))
+        .where(DeviceToken.user_id.in_(ids)).group_by(DeviceToken.token)
+    )).all()
+    if len(rows) <= MAX_DEVICES:
+        return
+    rest = [r for r in rows if r[0] != token]
+    rest.sort(key=lambda r: (r[1] is not None, r[1] or 0))
+    drop = [t for t, _ in rest[: len(rows) - MAX_DEVICES]]
+    await db.execute(delete(DeviceToken).where(DeviceToken.user_id.in_(ids), DeviceToken.token.in_(drop)))
 
 
 async def register_token(
     db: AsyncSession, *, user_id: int, tenant_id: int, token: str, platform: str | None,
     accounts: list[str] | None = None,
 ) -> DeviceToken:
-    """Alta o refresco de un token para una cuenta.
+    """Alta o refresco de un token para una cuenta, en todos sus espacios.
 
     El mismo navegador devuelve el mismo token siempre, así que registrarse dos
     veces tiene que ser idempotente. `accounts` son las cuentas (firebase_uid)
     que siguen con sesión en ese navegador: el token deja de ser de las demás.
     Sin la lista (un cliente viejo, o una sola cuenta), queda sólo a nombre de
     quien lo registra: es esa persona la que está mirando esa pantalla.
+
+    Una persona con varios espacios lo recibe en todos (cada uno es su propia
+    fila de `users`), y el aviso dice de cuál es.
     """
-    others = select(DeviceToken.id).where(DeviceToken.token == token, DeviceToken.user_id != user_id)
+    mine = await _same_person(db, user_id)
+    others = select(DeviceToken.id).where(DeviceToken.token == token, DeviceToken.user_id.not_in(mine))
     if accounts is not None:
         keep = select(User.id).where(User.firebase_uid.in_(accounts or [""]))
         others = others.where(DeviceToken.user_id.not_in(keep))
     await db.execute(delete(DeviceToken).where(DeviceToken.id.in_(others)))
-    existing = await db.scalar(select(DeviceToken).where(
-        DeviceToken.token == token, DeviceToken.user_id == user_id))
-    if existing:
-        existing.user_id = user_id
-        existing.tenant_id = tenant_id
-        existing.platform = platform or existing.platform
-        existing.last_seen_at = func.now()
-        await db.commit()
-        await db.refresh(existing)
-        return existing
-
-    row = DeviceToken(user_id=user_id, tenant_id=tenant_id, token=token, platform=platform)
-    db.add(row)
+    row = None
+    for uid in mine:
+        r = await _upsert(db, user_id=uid, token=token, platform=platform)
+        if uid == user_id:
+            row = r
+    await db.flush()
+    await _cap_devices(db, mine, token)
     await db.commit()
     await db.refresh(row)
     return row
 
 
 async def unregister_token(db: AsyncSession, token: str, user_id: int | None = None) -> None:
-    """Baja del dispositivo. Con `user_id`, sólo para esa cuenta: las otras
-    cuentas abiertas en el mismo celular siguen recibiendo sus avisos."""
+    """Baja del dispositivo. Con `user_id`, sólo para esa cuenta (en todos sus
+    espacios): las otras cuentas abiertas en el mismo celular siguen recibiendo
+    sus avisos."""
     q = delete(DeviceToken).where(DeviceToken.token == token)
     if user_id is not None:
-        q = q.where(DeviceToken.user_id == user_id)
+        q = q.where(DeviceToken.user_id.in_(await _same_person(db, user_id)))
     await db.execute(q)
     await db.commit()
 
@@ -130,9 +180,10 @@ async def send_to_users(
     def build(row: DeviceToken) -> messaging.Message:
         t, url, data = title, path, {"url": path}
         if row.token in shared and row.user_id in who:
-            uid, name = who[row.user_id]
+            uid, name, tenant_id = who[row.user_id]
             t = f"{name} · {title}" if name else title
-            url = f"{path}{'&' if '?' in path else '?'}cuenta={uid}"
+            # `espacio`: dos espacios del mismo correo comparten el uid (core/spaces.py).
+            url = f"{path}{'&' if '?' in path else '?'}cuenta={uid}&espacio={tenant_id}"
             data = {"url": url}
         row_link = f"{settings.FRONTEND_URL.rstrip('/')}{url}"
         opts = messaging.WebpushFCMOptions(link=row_link) if row_link.startswith("https://") else None
@@ -187,11 +238,13 @@ async def _shared_tokens(db: AsyncSession, tokens: list[str]) -> set[str]:
     return {t for (t,) in rows.all()}
 
 
-async def _accounts(db: AsyncSession, user_ids: list[int]) -> dict[int, tuple[str, str | None]]:
-    """firebase_uid y nombre de la cuenta (el hogar o el negocio) de cada usuario."""
+async def _accounts(db: AsyncSession, user_ids: list[int]) -> dict[int, tuple[str, str | None, int]]:
+    """firebase_uid, nombre y id de la cuenta (el hogar o el negocio) de cada usuario."""
+    from app.core.spaces import ALL_SPACES
+
     if not user_ids:
         return {}
     rows = await db.execute(
-        select(User.id, User.firebase_uid, Tenant.name).join(Tenant, Tenant.id == User.tenant_id)
-        .where(User.id.in_(set(user_ids))))
-    return {uid: (fuid, name) for uid, fuid, name in rows.all()}
+        select(User.id, User.firebase_uid, Tenant.name, Tenant.id).join(Tenant, Tenant.id == User.tenant_id)
+        .where(User.id.in_(set(user_ids))).execution_options(**{ALL_SPACES: True}))
+    return {uid: (fuid, name, tid) for uid, fuid, name, tid in rows.all()}

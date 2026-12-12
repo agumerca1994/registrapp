@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Boolean, String, DateTime, ForeignKey, Integer, func, Enum
+from sqlalchemy import Boolean, String, DateTime, ForeignKey, Index, Integer, func, Enum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import enum
 from app.core.database import Base
@@ -17,9 +17,14 @@ class UserRole(str, enum.Enum):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (Index("uq_users_firebase_uid_tenant", "firebase_uid", "tenant_id", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    firebase_uid: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    # Una persona tiene una fila por espacio (core/spaces.py): el uid se repite,
+    # lo único es (firebase_uid, tenant_id).
+    firebase_uid: Mapped[str] = mapped_column(String(128), index=True)
+    # La fila que se usa cuando la app no dice en qué espacio está.
+    space_default: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true", default=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     email: Mapped[str] = mapped_column(String(255))
     # Nombre y apellido por separado, y `display_name` derivado de los dos.

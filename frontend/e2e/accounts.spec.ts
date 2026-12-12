@@ -22,14 +22,14 @@ test("cuentas: agregar otra, pasar entre las dos y cerrar sólo la actual", asyn
   await page.goto("/settings");
   await expect(box.getByText("Negocio · E2E Rotisería")).toBeVisible();
   // La otra se ofrece para pasar.
-  await box.getByRole("button", { name: /e2e@registrapp\.local/ }).click();
+  await box.getByRole("button", { name: /e2e@registrapp\.local.*E2E Test Household/ }).click();
   await page.waitForURL(/\/dashboard/);
   await page.goto("/settings");
   await expect(box.getByText("Hogar · E2E Test Household")).toBeVisible();
-  await expect(box.getByRole("button", { name: /e2e-negocio@registrapp\.local/ })).toBeVisible();
+  await expect(box.getByRole("button", { name: /e2e-negocio@registrapp\.local.*E2E Rotisería/ })).toBeVisible();
 
   // Volver al negocio y cerrar esa sesión: queda el hogar, sin volver a entrar.
-  await box.getByRole("button", { name: /e2e-negocio@registrapp\.local/ }).click();
+  await box.getByRole("button", { name: /e2e-negocio@registrapp\.local.*E2E Rotisería/ }).click();
   await page.waitForURL(/\/dashboard/);
   await page.goto("/settings");
   await box.getByRole("button", { name: "Cerrar sesión de esta cuenta" }).click();

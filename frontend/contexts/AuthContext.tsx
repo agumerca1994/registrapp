@@ -4,7 +4,11 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { User, onAuthStateChanged, signInWithPopup } from "firebase/auth";
 import { disablePush } from "@/lib/push";
 import { googleProvider } from "@/lib/firebase";
-import { activeAuth, activeSlot, rememberActive, restoreAccounts, signOutActive, signOutAll } from "@/lib/accounts";
+import {
+  activeAuth, activeSlot, activeSpace, rememberActive, rememberSpaces, restoreAccounts, setSpace, signOutActive,
+  signOutAll, toSpaces,
+} from "@/lib/accounts";
+import { features } from "@/lib/features";
 import api from "@/lib/api";
 
 interface AuthContextType {
@@ -43,6 +47,32 @@ export interface AppUser {
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
+
+/**
+ * /auth/me en el espacio elegido. Si ese espacio ya no es de esta persona (lo
+ * eliminó, la sacaron), vuelve al de siempre en vez de mandarla al alta.
+ */
+async function fetchMe(slot: string) {
+  try {
+    return (await api.get("/auth/me")).data;
+  } catch (err) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (features.spaces && activeSpace(slot) != null && (status === 401 || status === 404)) {
+      setSpace(slot, null);
+      return (await api.get("/auth/me")).data;
+    }
+    throw err;
+  }
+}
+
+/** Anota los espacios del correo activo, para la lista de "Tu cuenta" y "Más". */
+async function loadSpaces(slot: string) {
+  if (!features.spaces) return;
+  try {
+    const { data } = await api.get("/spaces");
+    rememberSpaces(slot, toSpaces(data));
+  } catch { /* la lista queda con lo que ya sabía */ }
+}
 
 async function claimPendingInvite() {
   const token = localStorage.getItem("pendingInviteToken");
@@ -109,11 +139,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(user);
       if (user) {
         try {
-          let { data } = await api.get("/auth/me");
+          let data = await fetchMe(slot);
           // Una cuenta que ya existía y entró por el link del bot.
           if (await claimPendingWaSignup()) ({ data } = await api.get("/auth/me"));
           setAppUser(data);
           rememberActive(user, { tenantName: data?.tenant_name, kind: data?.tenant_kind }, slot);
+          void loadSpaces(slot);
         } catch {
           setAppUser(null);
           rememberActive(user, undefined, slot);
@@ -141,7 +172,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (await claimPendingWaSignup()) ({ data } = await api.get("/auth/me"));
       setAppUser(data);
       const u = activeAuth().currentUser;
-      if (u) rememberActive(u, { tenantName: data?.tenant_name, kind: data?.tenant_kind });
+      if (u) {
+        rememberActive(u, { tenantName: data?.tenant_name, kind: data?.tenant_kind });
+        void loadSpaces(activeSlot());
+      }
       return data;
     } catch {
       setAppUser(null);
