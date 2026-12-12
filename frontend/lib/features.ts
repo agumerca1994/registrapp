@@ -46,6 +46,13 @@ export const features = {
   multiAccount: on(process.env.NEXT_PUBLIC_FEATURE_MULTI_ACCOUNT),
 
   /**
+   * Varios espacios (hogares o negocios) con un mismo correo: "Crear otro
+   * espacio" y "Tengo un código" en "Tu cuenta", y cada espacio en la lista para
+   * pasar de uno a otro (backend core/spaces.py). Necesita `multiAccount`.
+   */
+  spaces: on(process.env.NEXT_PUBLIC_FEATURE_SPACES),
+
+  /**
    * El alta pública de negocios: en /onboarding, "Crear nueva" ofrece Hogar o
    * Negocio. Apagado, el alta es la de siempre (sólo hogar) y el piloto se
    * convierte a mano con `PATCH /internal/tenants/{id}/kind`. Va junto con

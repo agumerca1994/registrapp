@@ -26,6 +26,7 @@ export default defineConfig({
       NEXT_PUBLIC_FEATURE_IOS_SHORTCUT: process.env.NEXT_PUBLIC_FEATURE_IOS_SHORTCUT ?? "false",
       NEXT_PUBLIC_FEATURE_RECONCILE: process.env.NEXT_PUBLIC_FEATURE_RECONCILE ?? "false",
       NEXT_PUBLIC_FEATURE_MULTI_ACCOUNT: process.env.NEXT_PUBLIC_FEATURE_MULTI_ACCOUNT ?? "false",
+      NEXT_PUBLIC_FEATURE_SPACES: process.env.NEXT_PUBLIC_FEATURE_SPACES ?? "false",
       NEXT_PUBLIC_FEATURE_BUSINESS_CARDS: process.env.NEXT_PUBLIC_FEATURE_BUSINESS_CARDS ?? "false",
     },
   },
@@ -37,7 +38,7 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"], storageState: "e2e/.auth/user.json" },
-      testIgnore: [/visual\.spec\.ts/, /new-expense\.spec\.ts/, /income-fields\.spec\.ts/, /loaded-by\.spec\.ts/, /business-.*\.spec\.ts/],
+      testIgnore: [/visual\.spec\.ts/, /new-expense\.spec\.ts/, /income-fields\.spec\.ts/, /loaded-by\.spec\.ts/, /spaces\.spec\.ts/, /business-.*\.spec\.ts/],
       dependencies: ["setup"],
     },
     // Los flujos que crean datos corren aparte y antes que los visuales. Con
@@ -46,7 +47,7 @@ export default defineConfig({
     {
       name: "flows",
       use: { ...devices["Desktop Chrome"], storageState: "e2e/.auth/user.json" },
-      testMatch: /(new-expense|income-fields|loaded-by)\.spec\.ts/,
+      testMatch: /(new-expense|income-fields|loaded-by|spaces)\.spec\.ts/,
       dependencies: ["setup"],
     },
     // Un NEGOCIO (tenants.kind="business"), con su propia cuenta: sus rutas

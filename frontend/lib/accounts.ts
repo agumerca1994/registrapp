@@ -41,6 +41,18 @@ function installedApp(): boolean {
   return ios || window.matchMedia("(display-mode: standalone)").matches;
 }
 
+/** Un hogar o negocio de un correo (backend core/spaces.py). */
+export interface SpaceInfo {
+  tenantId: number;
+  name: string;
+  kind: "household" | "business";
+  role: string;
+  default: boolean;
+}
+
+export const MAX_SPACES = 3;
+const SPACE_KEY = (slot: string) => `tood:space:${slot}`;
+
 export interface SavedAccount {
   slot: string;
   uid: string;
@@ -49,6 +61,8 @@ export interface SavedAccount {
   /** El nombre de la cuenta de tood ("Casa Gómez", "Rotisería"), cuando ya existe. */
   tenantName?: string | null;
   kind?: "household" | "business" | null;
+  /** Los espacios de ese correo, cuando ya se pidieron (GET /spaces). */
+  spaces?: SpaceInfo[];
 }
 
 function read(): SavedAccount[] {
@@ -78,6 +92,96 @@ export function activeSlot(): string {
 
 function setActive(slot: string) {
   try { localStorage.setItem(ACTIVE_KEY, slot); } catch { /* storage bloqueado */ }
+}
+
+/** El espacio elegido en ese lugar (id del tenant); null = el de siempre. */
+export function activeSpace(slot: string = activeSlot()): number | null {
+  try {
+    const raw = localStorage.getItem(SPACE_KEY(slot));
+    return raw && /^\d+$/.test(raw) ? Number(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSpace(slot: string, tenantId: number | null) {
+  try {
+    if (tenantId == null) localStorage.removeItem(SPACE_KEY(slot));
+    else localStorage.setItem(SPACE_KEY(slot), String(tenantId));
+  } catch { /* storage bloqueado */ }
+}
+
+/** Anota los espacios de la cuenta de ese lugar. */
+export function rememberSpaces(slot: string, spaces: SpaceInfo[]) {
+  const list = read();
+  const acc = list.find(a => a.slot === slot);
+  if (!acc) return;
+  acc.spaces = spaces;
+  write(list);
+}
+
+interface SpaceRow { tenant_id: number; name: string; kind: string; role: string; default: boolean }
+
+export function toSpaces(rows: SpaceRow[]): SpaceInfo[] {
+  return rows.map(r => ({
+    tenantId: r.tenant_id, name: r.name, kind: r.kind === "business" ? "business" : "household",
+    role: r.role, default: r.default,
+  }));
+}
+
+/**
+ * Pide los espacios de cada cuenta abierta, cada una con su propio token, y
+ * los anota. Así la lista muestra los de todos los correos.
+ */
+export async function refreshAllSpaces(): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  await Promise.all(read().map(async acc => {
+    const u = authFor(acc.slot).currentUser;
+    if (!u) return;
+    try {
+      const res = await fetch(`${base}/spaces`, { headers: { Authorization: `Bearer ${await u.getIdToken()}` } });
+      if (res.ok) rememberSpaces(acc.slot, toSpaces(await res.json()));
+    } catch { /* sin red queda lo anotado */ }
+  }));
+}
+
+/** Un hogar o negocio de la lista para elegir: una cuenta en uno de sus espacios. */
+export interface Place {
+  key: string;
+  slot: string;
+  uid: string;
+  email: string | null;
+  photo: string | null;
+  tenantId: number | null;
+  name: string | null;
+  kind: "household" | "business" | null;
+  current: boolean;
+}
+
+/** Cada cuenta del dispositivo, una vez por espacio. La actual primero. */
+export function places(): Place[] {
+  const slot = activeSlot();
+  const out: Place[] = [];
+  for (const acc of read()) {
+    const chosen = activeSpace(acc.slot);
+    const base = { slot: acc.slot, uid: acc.uid, email: acc.email, photo: acc.photo };
+    if (acc.spaces?.length) {
+      const known = acc.spaces.some(s => s.tenantId === chosen);
+      for (const s of acc.spaces) {
+        const isChosen = known ? s.tenantId === chosen : s.default;
+        out.push({
+          ...base, key: `${acc.slot}:${s.tenantId}`, tenantId: s.tenantId, name: s.name, kind: s.kind,
+          current: acc.slot === slot && isChosen,
+        });
+      }
+    } else {
+      out.push({
+        ...base, key: acc.slot, tenantId: null, name: acc.tenantName ?? null, kind: acc.kind ?? null,
+        current: acc.slot === slot,
+      });
+    }
+  }
+  return out.sort((a, b) => Number(b.current) - Number(a.current));
 }
 
 /** Los usuarios con sesión abierta en este dispositivo (la activa primero). */
@@ -119,8 +223,13 @@ export async function restoreAccounts(): Promise<void> {
     const uid = url.searchParams.get("cuenta");
     if (uid) {
       const target = alive.find(a => a.uid === uid);
-      if (target) setActive(target.slot);
+      if (target) {
+        setActive(target.slot);
+        const space = url.searchParams.get("espacio");
+        if (space && /^\d+$/.test(space)) setSpace(target.slot, Number(space));
+      }
       url.searchParams.delete("cuenta");
+      url.searchParams.delete("espacio");
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   } catch { /* sin URL no hay nada que leer */ }
@@ -144,6 +253,7 @@ export function rememberActive(
     slot, uid: user.uid, email: user.email, photo: user.photoURL,
     tenantName: info?.tenantName ?? prev?.tenantName ?? null,
     kind: info?.kind ?? prev?.kind ?? null,
+    spaces: prev?.spaces,
   });
   list.sort((x, y) => SLOTS.indexOf(x.slot as (typeof SLOTS)[number]) - SLOTS.indexOf(y.slot as (typeof SLOTS)[number]));
   write(list);
@@ -156,9 +266,10 @@ function freeSlot(): string | null {
 
 export class AccountError extends Error {}
 
-/** Sale de una cuenta y entra a otra: recarga en Inicio. */
-export function switchTo(slot: string) {
+/** Sale de una cuenta (o de un espacio) y entra a otro: recarga en Inicio. */
+export function switchTo(slot: string, tenantId?: number | null) {
   setActive(slot);
+  if (tenantId !== undefined) setSpace(slot, tenantId);
   window.location.href = "/dashboard";
 }
 
@@ -213,6 +324,7 @@ async function finishRedirectAdd(): Promise<void> {
   const prev = authFor(prevSlot).currentUser;
   if (prev && prevSlot !== slot && !read().some(acc => acc.uid === prev.uid)) rememberActive(prev, undefined, prevSlot);
   setActive(slot);
+  setSpace(slot, null);
   rememberActive(user, undefined, slot);
   // Google vuelve a la pantalla desde la que se fue (Configuración); la cuenta
   // nueva arranca en Inicio, como al pasar de una cuenta a otra.
@@ -233,6 +345,7 @@ export async function finishAdd(slot: string, user: User): Promise<void> {
   const prev = authFor(prevSlot).currentUser;
   if (prev && prevSlot !== slot && !read().some(acc => acc.uid === prev.uid)) rememberActive(prev, undefined, prevSlot);
   setActive(slot);
+  setSpace(slot, null);
   rememberActive(user, undefined, slot);
   window.location.href = "/dashboard";
 }
@@ -244,6 +357,7 @@ export async function finishAdd(slot: string, user: User): Promise<void> {
 export async function signOutActive(): Promise<boolean> {
   const slot = activeSlot();
   await signOut(authFor(slot)).catch(() => {});
+  setSpace(slot, null);
   write(read().filter(a => a.slot !== slot));
   const next = read().find(a => authFor(a.slot).currentUser);
   if (next) {
@@ -256,7 +370,10 @@ export async function signOutActive(): Promise<boolean> {
 
 /** "Cerrar todas": sale de todas las cuentas del dispositivo. */
 export async function signOutAll(): Promise<void> {
-  for (const s of SLOTS) await signOut(authFor(s)).catch(() => {});
+  for (const s of SLOTS) {
+    await signOut(authFor(s)).catch(() => {});
+    setSpace(s, null);
+  }
   write([]);
   setActive("default");
 }

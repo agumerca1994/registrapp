@@ -670,6 +670,9 @@ async def unpause_account(
 
 class DeleteAccountBody(BaseModel):
     confirm: str
+    # "space": sólo el espacio en el que se está (el login sigue con los demás).
+    # "all": todos los espacios y el login de Google.
+    scope: Literal["space", "all"] = "space"
 
 
 @router.post("/me/delete", status_code=status.HTTP_204_NO_CONTENT)
@@ -682,7 +685,10 @@ async def delete_account(
     if body.confirm.strip().lower() != account_closure.DELETE_CONFIRMATION:
         raise HTTPException(status_code=400, detail="Escribí «eliminar» para confirmar.")
     user = await _me_with_tenant(firebase_user, db)
-    uid = await account_closure.delete_account(db, user)
+    if body.scope == "all":
+        uid = await account_closure.delete_everything(db, user)
+    else:
+        uid = await account_closure.delete_account(db, user)
     await db.commit()
     if uid:
         await account_closure.delete_firebase_user(uid)

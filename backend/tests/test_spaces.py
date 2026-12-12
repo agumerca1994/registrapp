@@ -134,3 +134,27 @@ async def test_deleting_one_space_keeps_the_login_and_moves_the_default(db, monk
     assert other.space_default
     # Borrar el último sí devuelve el uid, para borrar el usuario de Google.
     assert await account_closure.delete_account(db, other) == "ana"
+
+
+async def test_deleting_everything_takes_every_space_and_the_login(db, monkeypatch):
+    from app.core.config import settings
+    from app.services import account_closure
+    monkeypatch.setattr(settings, "BUSINESS_SIGNUP_ENABLED", True)
+    me = await _ana(db)
+    await spaces_service.create_space(db, me, kind="business", name="Rotisería")
+    assert await account_closure.delete_everything(db, me) == "ana"
+    left = (await db.scalars(select(User).where(User.firebase_uid == "ana")
+                             .execution_options(**{spaces.ALL_SPACES: True}))).all()
+    assert left == []
+
+
+async def test_pausing_is_for_the_person_in_every_space(db, monkeypatch):
+    from app.core.config import settings
+    from app.services import account_closure
+    monkeypatch.setattr(settings, "BUSINESS_SIGNUP_ENABLED", True)
+    me = await _ana(db)
+    other = await spaces_service.create_space(db, me, kind="business", name="Rotisería")
+    await account_closure.pause(db, me)
+    assert me.paused_at is not None and other.paused_at is not None
+    await account_closure.unpause(db, other)
+    assert me.paused_at is None and other.paused_at is None

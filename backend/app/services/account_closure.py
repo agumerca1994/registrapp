@@ -82,13 +82,37 @@ def is_active(user: User) -> bool:
     return user.paused_at is None and user.deleted_at is None
 
 
+async def _all_spaces(db: AsyncSession, user: User) -> list[User]:
+    """Las filas de la misma persona, una por espacio (core/spaces.py)."""
+    from app.core.spaces import ALL_SPACES
+
+    rows = await db.scalars(
+        select(User).where(User.firebase_uid == user.firebase_uid, User.deleted_at.is_(None))
+        .execution_options(**{ALL_SPACES: True})
+    )
+    found = list(rows.all())
+    return found if any(u.id == user.id for u in found) else [user, *found]
+
+
 async def pause(db: AsyncSession, user: User) -> None:
-    if user.paused_at is None:
-        user.paused_at = utcnow()
+    """Pausar es de la persona: vale para todos sus espacios."""
+    for u in await _all_spaces(db, user):
+        if u.paused_at is None:
+            u.paused_at = utcnow()
 
 
 async def unpause(db: AsyncSession, user: User) -> None:
-    user.paused_at = None
+    for u in await _all_spaces(db, user):
+        u.paused_at = None
+
+
+async def delete_everything(db: AsyncSession, user: User) -> str | None:
+    """"Eliminar todo": cada espacio de esa persona y su login. No commitea;
+    devuelve el uid de Firebase a borrar después del commit."""
+    uid = None
+    for u in await _all_spaces(db, user):
+        uid = await delete_account(db, u) or uid
+    return uid
 
 
 # ── Herencia del rol de dueño ────────────────────────────────────────────────

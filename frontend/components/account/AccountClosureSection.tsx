@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PauseCircle, Trash2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
@@ -9,6 +9,8 @@ import { terms } from "@/lib/account";
 import { FIELD } from "@/components/ui/form";
 import { FORM_SHEET_BODY, FORM_SHEET_FORM, FormSheet, FormSheetActions } from "@/components/movimientos/FormSheet";
 import { SettingsRow } from "@/components/settings/SettingsParts";
+import { features } from "@/lib/features";
+import { activeSlot, savedAccounts, setSpace, type SpaceInfo } from "@/lib/accounts";
 
 // Pausar y eliminar la cuenta (backend: services/account_closure.py).
 // Pausar congela sólo a esta persona y se deshace al iniciar sesión. Eliminar es definitivo: los datos quedan
@@ -25,6 +27,18 @@ export function AccountClosureSection({ othersRemain }: { othersRemain: boolean 
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Con varios espacios en este correo, eliminar pregunta cuál, o todo.
+  const [spaces, setSpaces] = useState<SpaceInfo[]>([]);
+  const [target, setTarget] = useState<number | "all" | null>(null);
+  useEffect(() => {
+    if (!features.spaces || open !== "delete") return;
+    const list = savedAccounts().find(a => a.slot === activeSlot())?.spaces ?? [];
+    setSpaces(list.length > 1 ? list : []);
+    setTarget(list.length > 1 ? (appUser?.tenant_id ?? null) : null);
+  }, [open, appUser?.tenant_id]);
+  const choosing = spaces.length > 1;
+  const targetSpace = typeof target === "number" ? spaces.find(s => s.tenantId === target) : undefined;
 
   const close = () => { if (busy) return; setOpen(null); setConfirm(""); setError(null); };
 
@@ -48,7 +62,14 @@ export function AccountClosureSection({ othersRemain }: { othersRemain: boolean 
     setBusy(true);
     setError(null);
     try {
-      await api.post("/auth/me/delete", { confirm });
+      if (choosing && typeof target === "number") {
+        await api.post("/auth/me/delete", { confirm, scope: "space" }, { headers: { "X-Tood-Space": String(target) } });
+        // El login sigue con los otros espacios: vuelve al de siempre.
+        if (target === appUser?.tenant_id) setSpace(activeSlot(), null);
+        window.location.href = "/dashboard";
+        return;
+      }
+      await api.post("/auth/me/delete", { confirm, scope: choosing ? "all" : "space" });
     } catch (err) {
       setError(getErrorMessage(err));
       setBusy(false);
@@ -64,7 +85,9 @@ export function AccountClosureSection({ othersRemain }: { othersRemain: boolean 
     <>
       <SettingsRow icon={PauseCircle} title="Pausar mi cuenta" hint="Se congela hasta que vuelvas. No se borra nada."
         onClick={() => setOpen("pause")} />
-      <SettingsRow icon={Trash2} danger title="Eliminar mi cuenta" hint="Es definitivo."
+      <SettingsRow icon={Trash2} danger title="Eliminar mi cuenta"
+        hint={features.spaces && (savedAccounts().find(a => a.slot === activeSlot())?.spaces?.length ?? 0) > 1
+          ? "Un espacio o todo. Es definitivo." : "Es definitivo."}
         onClick={() => setOpen("delete")} />
 
       {open === "pause" && (
@@ -92,8 +115,37 @@ export function AccountClosureSection({ othersRemain }: { othersRemain: boolean 
         <FormSheet title="Eliminar tu cuenta" onClose={close}>
           <form onSubmit={remove} className={FORM_SHEET_FORM}>
             <div className={FORM_SHEET_BODY}>
+              {choosing && (
+                <div role="radiogroup" aria-label="Qué eliminar" className="space-y-2">
+                  {[...spaces.map(s => ({ key: s.tenantId as number | "all", title: s.name,
+                    hint: s.kind === "business" ? "Negocio" : "Hogar" })),
+                    { key: "all" as const, title: "Todo", hint: `Los ${spaces.length} espacios y tu cuenta` }].map(o => (
+                    <button key={o.key} type="button" role="radio" aria-checked={target === o.key}
+                      onClick={() => setTarget(o.key)}
+                      className={`w-full text-left flex items-center gap-3 rounded-2xl px-4 min-h-[56px] border transition-colors ${
+                        target === o.key ? "border-destructive bg-rose-50" : "border-border bg-card"}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-[15px] text-foreground truncate">{o.title}</span>
+                        <span className="block text-sm text-muted-foreground">{o.hint}</span>
+                      </span>
+                      <span aria-hidden="true" className={`w-5 h-5 rounded-full border-2 shrink-0 ${
+                        target === o.key ? "border-destructive bg-destructive shadow-[inset_0_0_0_3px_white]" : "border-ink/25"}`} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {choosing && targetSpace ? (
+                <div className="space-y-2 px-1.5 text-[15px] text-foreground leading-relaxed">
+                  <p className="font-semibold">Es definitivo y no se puede deshacer.</p>
+                  <p>
+                    Salís de {targetSpace.name}. Si sos la única persona, todo lo cargado ahí queda ilegible. Tus otros
+                    espacios siguen igual, con este mismo correo.
+                  </p>
+                </div>
+              ) : (
               <div className="space-y-2 px-1.5 text-[15px] text-foreground leading-relaxed">
                 <p className="font-semibold">Es definitivo y no se puede deshacer.</p>
+                {choosing && <p>Se eliminan tus {spaces.length} espacios y tu cuenta, como se explica abajo.</p>}
                 <ul className="list-disc pl-5 space-y-1.5">
                   {othersRemain ? (
                     <>
@@ -115,6 +167,7 @@ export function AccountClosureSection({ othersRemain }: { othersRemain: boolean 
                 )}
                 <p className="text-[#4A4658]">Si sólo querés dejar de usarla un tiempo, pausala.</p>
               </div>
+              )}
               <label className="block px-1.5">
                 <span className="text-sm text-foreground">Escribí <strong>{CONFIRM_WORD}</strong> para confirmar</span>
                 <input className={FIELD} value={confirm} onChange={e => setConfirm(e.target.value)}
