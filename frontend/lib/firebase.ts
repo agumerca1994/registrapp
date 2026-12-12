@@ -57,6 +57,13 @@ export function authFor(slot: string): Auth {
   return a;
 }
 
+/**
+ * Lista cuando la sesión guardada ya se puede leer. En producción, ya; con el
+ * emulador, después de pasar la sesión a localStorage (abajo): leerla antes
+ * daba "sin sesión" y la app saltaba un instante al login.
+ */
+export let persistenceReady: Promise<void> = Promise.resolve();
+
 // Never set NEXT_PUBLIC_USE_FIREBASE_EMULATOR in a real deploy environment.
 if (useEmulator) {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
@@ -69,7 +76,7 @@ if (useEmulator) {
     (window as unknown as { __e2e: unknown }).__e2e = {
       auth,
       authFor,
-      ready: setPersistence(auth, browserLocalPersistence),
+      ready: (persistenceReady = setPersistence(auth, browserLocalPersistence)),
       createUserWithEmailAndPassword,
       signInWithEmailAndPassword,
     };
