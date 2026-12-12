@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.28.2",
+    date: "2026-12-12",
+    notes: [
+      "Al agregar una cuenta desde la app instalada, la cuenta nueva abre en Inicio.",
+    ],
+  },
+  {
     version: "1.28.1",
     date: "2026-12-12",
     notes: [
