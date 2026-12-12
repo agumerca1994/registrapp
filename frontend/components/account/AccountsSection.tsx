@@ -7,11 +7,7 @@ import {
   AccountError, MAX_ACCOUNTS, activeSlot, addAccount, savedAccounts, switchTo, type SavedAccount,
 } from "@/lib/accounts";
 import { GoogleAvatar } from "./GoogleAvatar";
-
-function accountLine(a: SavedAccount): string {
-  if (!a.tenantName) return "Sin cuenta de tood todavía";
-  return `${a.kind === "business" ? "Negocio" : "Hogar"} · ${a.tenantName}`;
-}
+import { accountLine } from "./AccountSwitchCards";
 
 /**
  * "Tu cuenta" con varias cuentas en el dispositivo (lib/accounts.ts): la
