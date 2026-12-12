@@ -1,5 +1,6 @@
-import { initializeApp, getApps } from "firebase/app";
+import { initializeApp, getApps, getApp } from "firebase/app";
 import {
+  type Auth,
   browserLocalPersistence,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
@@ -15,7 +16,7 @@ const useEmulator = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true";
 // real Google project, so no real Firebase credentials are needed to run
 // tests. "demo-" is the emulator suite's convention for a project id that's
 // guaranteed to never resolve to a real, billable Firebase project.
-const firebaseConfig = useEmulator
+export const firebaseConfig = useEmulator
   ? {
       apiKey: "demo-api-key",
       authDomain: "demo-registrapp.firebaseapp.com",
@@ -38,6 +39,24 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
+/**
+ * La sesión de cada cuenta guardada en el dispositivo (ver lib/accounts.ts).
+ * "default" es la de siempre: quien ya tenía sesión no tiene que volver a
+ * entrar. Las otras son apps de Firebase con nombre, y cada una guarda su
+ * propia sesión.
+ */
+export function authFor(slot: string): Auth {
+  if (slot === "default") return auth;
+  const named = getApps().find(a => a.name === slot) ? getApp(slot) : initializeApp(firebaseConfig, slot);
+  const a = getAuth(named);
+  if (useEmulator && !(a as unknown as { _tood?: boolean })._tood) {
+    (a as unknown as { _tood?: boolean })._tood = true;
+    connectAuthEmulator(a, "http://127.0.0.1:9099", { disableWarnings: true });
+    void setPersistence(a, browserLocalPersistence);
+  }
+  return a;
+}
+
 // Never set NEXT_PUBLIC_USE_FIREBASE_EMULATOR in a real deploy environment.
 if (useEmulator) {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
@@ -49,6 +68,7 @@ if (useEmulator) {
   if (typeof window !== "undefined") {
     (window as unknown as { __e2e: unknown }).__e2e = {
       auth,
+      authFor,
       ready: setPersistence(auth, browserLocalPersistence),
       createUserWithEmailAndPassword,
       signInWithEmailAndPassword,

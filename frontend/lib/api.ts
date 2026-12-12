@@ -1,12 +1,12 @@
 import axios from "axios";
-import { auth } from "./firebase";
+import { activeAuth } from "./accounts";
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000",
 });
 
 api.interceptors.request.use(async (config) => {
-  const user = auth.currentUser;
+  const user = activeAuth().currentUser;
   if (user) {
     const token = await user.getIdToken();
     config.headers.Authorization = `Bearer ${token}`;

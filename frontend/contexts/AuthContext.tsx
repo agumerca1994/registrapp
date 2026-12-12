@@ -1,9 +1,10 @@
 ﻿"use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { User, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
+import { User, onAuthStateChanged, signInWithPopup } from "firebase/auth";
 import { disablePush } from "@/lib/push";
-import { auth, googleProvider } from "@/lib/firebase";
+import { googleProvider } from "@/lib/firebase";
+import { activeAuth, activeSlot, rememberActive, restoreAccounts, signOutActive, signOutAll } from "@/lib/accounts";
 import api from "@/lib/api";
 
 interface AuthContextType {
@@ -12,6 +13,8 @@ interface AuthContextType {
   loading: boolean;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
+  /** Sale de todas las cuentas del dispositivo (ver lib/accounts.ts). */
+  logoutAll: () => Promise<void>;
   refreshUser: () => Promise<AppUser | null>;
   clearUser: () => void;
 }
@@ -93,7 +96,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     stashWaSignup();
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    let unsub = () => {};
+    let cancelled = false;
+    // Primero se sabe en qué cuenta se está: si la activa cerró su sesión,
+    // restoreAccounts pasa a otra que siga abierta.
+    void restoreAccounts().catch(() => {}).then(() => {
+      if (cancelled) return;
+      // El lugar se fija acá: si mientras tanto se agrega otra cuenta, lo que
+      // llegue tarde de ésta no se anota en el lugar de la nueva.
+      const slot = activeSlot();
+      unsub = onAuthStateChanged(activeAuth(), async (user) => {
       setFirebaseUser(user);
       if (user) {
         try {
@@ -101,19 +113,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Una cuenta que ya existía y entró por el link del bot.
           if (await claimPendingWaSignup()) ({ data } = await api.get("/auth/me"));
           setAppUser(data);
+          rememberActive(user, { tenantName: data?.tenant_name, kind: data?.tenant_kind }, slot);
         } catch {
           setAppUser(null);
+          rememberActive(user, undefined, slot);
         }
       } else {
         setAppUser(null);
       }
       setLoading(false);
+      });
     });
-    return unsub;
+    return () => { cancelled = true; unsub(); };
   }, []);
 
   const loginWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+    await signInWithPopup(activeAuth(), googleProvider);
   };
 
   const refreshUser = async (): Promise<AppUser | null> => {
@@ -125,6 +140,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // paso obligatorio de WhatsApp del alta ya no hace falta.
       if (await claimPendingWaSignup()) ({ data } = await api.get("/auth/me"));
       setAppUser(data);
+      const u = activeAuth().currentUser;
+      if (u) rememberActive(u, { tenantName: data?.tenant_name, kind: data?.tenant_kind });
       return data;
     } catch {
       setAppUser(null);
@@ -140,12 +157,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // anterior. Si falla, el backend igual lo va a limpiar cuando FCM le diga
     // que ese token ya no existe.
     await disablePush().catch(() => {});
-    await signOut(auth);
+    // Con otra cuenta abierta en el dispositivo, pasa a esa (y recarga).
+    if (await signOutActive()) return;
+    setAppUser(null);
+  };
+
+  const logoutAll = async () => {
+    await disablePush({ allAccounts: true }).catch(() => {});
+    await signOutAll();
     setAppUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ firebaseUser, appUser, loading, loginWithGoogle, logout, refreshUser, clearUser }}>
+    <AuthContext.Provider value={{ firebaseUser, appUser, loading, loginWithGoogle, logout, logoutAll, refreshUser, clearUser }}>
       {children}
     </AuthContext.Provider>
   );

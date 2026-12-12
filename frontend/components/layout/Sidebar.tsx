@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountSwitchCards } from "@/components/account/AccountSwitchCards";
 import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
@@ -262,6 +263,7 @@ function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bo
           <div className="w-10 h-1 rounded-full bg-ink/20 mx-auto mb-3" />
           <Dialog.Title className="sr-only">Más opciones</Dialog.Title>
 
+          <AccountSwitchCards />
           <div className="grid grid-cols-2 gap-2">
             {moreItems.map(({ href, label, short, icon: Icon }) => {
               const active = isNavActive(pathname, href);

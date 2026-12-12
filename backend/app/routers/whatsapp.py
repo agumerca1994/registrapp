@@ -26,7 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.services import wa_bot
-from app.services.participants import find_user_by_phone
+from app.services import wa_accounts
+from app.services.participants import find_users_by_phone
 from app.services.whatsapp import send_wa_msg
 
 router = APIRouter(prefix="/webhook", tags=["webhook"])
@@ -81,8 +82,8 @@ async def whatsapp_webhook(
     #
     # Es exactamente lo que el CLAUDE.md advierte que no se haga, y el motivo es
     # el mismo de siempre: el fallo no da error, sólo no encuentra.
-    user = await find_user_by_phone(inbound.phone, db)
-    if not user:
+    users = await find_users_by_phone(inbound.phone, db)
+    if not users:
         # Se registra a propósito: este rechazo devuelve 200, así que el
         # middleware de errores no lo ve y no dejaba ningún rastro. Un usuario
         # que sí estaba vinculado y recibía este mensaje era invisible en los
@@ -95,15 +96,30 @@ async def whatsapp_webhook(
             await send_wa_msg(inbound.phone, reply)
         return {"status": "not_linked"}
 
+    # Idempotencia: Evolution reintenta el webhook y un reintento no puede
+    # crear el gasto (ni aplicar la conciliación) dos veces.
+    for u in users:
+        if await wa_bot.already_seen(db, u.id, inbound.wa_id):
+            return {"status": "duplicate"}
+
+    # El número en varias cuentas (hogar y negocio): a cuál va este mensaje.
+    prefix = None
+    if len(users) == 1:
+        user = users[0]
+    else:
+        routed = await wa_accounts.route(db, users, inbound)
+        if routed.user is None:
+            await send_wa_msg(inbound.phone, routed.reply or "")
+            return {"status": "asked"}
+        user, inbound, prefix = routed.user, routed.inbound or inbound, routed.prefix
+
     # En pausa no se carga nada, ni se guarda el mensaje: la cuenta está congelada.
     if user.paused_at is not None:
         await send_wa_msg(inbound.phone, wa_bot.MSG_PAUSED)
         return {"status": "paused"}
 
-    # Idempotencia: Evolution reintenta el webhook y un reintento no puede
-    # crear el gasto (ni aplicar la conciliación) dos veces.
-    if await wa_bot.already_seen(db, user.id, inbound.wa_id):
-        return {"status": "duplicate"}
+    if prefix:
+        await send_wa_msg(inbound.phone, prefix)
 
     # El bot escribe y commitea; las respuestas salen recién después — un
     # mensaje nunca anuncia algo que no quedó guardado.

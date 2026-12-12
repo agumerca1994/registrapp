@@ -88,11 +88,26 @@ def phone_lookup_values(phone: str | None) -> list[str]:
     return [f"+{digits}", digits]
 
 
-async def find_user_by_phone(phone: str, db: AsyncSession) -> User | None:
+async def find_users_by_phone(phone: str, db: AsyncSession) -> list[User]:
+    """Todas las cuentas con ese número: la misma persona puede tenerlo en una
+    de hogar y otra de negocio. El hogar primero, después la más vieja."""
+    from app.models.tenant import TENANT_KIND_HOUSEHOLD, Tenant
+
     values = phone_lookup_values(phone)
     if not values:
-        return None
-    return await db.scalar(select(User).where(User.whatsapp_phone.in_(values)))
+        return []
+    rows = await db.scalars(
+        select(User).join(Tenant, Tenant.id == User.tenant_id)
+        .where(User.whatsapp_phone.in_(values))
+        .order_by((Tenant.kind != TENANT_KIND_HOUSEHOLD), User.id))
+    return list(rows.all())
+
+
+async def find_user_by_phone(phone: str, db: AsyncSession) -> User | None:
+    """La cuenta de ese número. Con varias, la del hogar: compartirle un gasto
+    a alguien por su teléfono es algo de su casa, no de su negocio."""
+    users = await find_users_by_phone(phone, db)
+    return users[0] if users else None
 
 
 async def find_user_by_email(email: str, db: AsyncSession) -> User | None:

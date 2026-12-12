@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { signInWithCustomToken } from "firebase/auth";
 import api from "@/lib/api";
-import { auth } from "@/lib/firebase";
+import { activeAuth } from "@/lib/accounts";
 import { useAuth } from "@/contexts/AuthContext";
 import Sidebar from "@/components/layout/Sidebar";
 import { ScrollToTop } from "@/components/ScrollToTop";
@@ -42,7 +42,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         (async () => {
           try {
             const { data } = await api.post("/auth/wa-link", { token: wat });
-            await signInWithCustomToken(auth, data.custom_token);
+            await signInWithCustomToken(activeAuth(), data.custom_token);
             // El token ya se gastó: fuera de la URL, que no viaje en un
             // compartir ni quede en el historial.
             const url = new URL(window.location.href);

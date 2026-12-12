@@ -25,6 +25,7 @@ import { IosShortcutSection } from "@/components/IosShortcutSection";
 import { features } from "@/lib/features";
 import { resetAllTours } from "@/components/ProductTour";
 import { resetSteps } from "@/lib/challenges";
+import { AccountsSection } from "@/components/account/AccountsSection";
 import { BUSINESS_TOUR_IDS } from "@/components/business/tours";
 import { isBusiness, isEmployee, roleLabel, terms } from "@/lib/account";
 import { WHATS_NEW_KEY } from "@/components/WhatsNewCarousel";
@@ -455,8 +456,10 @@ export default function SettingsPage() {
         </SettingsGroup>
 
         <SettingsGroup title="Tu cuenta">
-          <SessionRow photoURL={firebaseUser?.photoURL} email={appUser?.email} onLogout={logout}
-            google={!!firebaseUser?.providerData.some(p => p.providerId === "google.com")} />
+          {features.multiAccount ? <AccountsSection /> : (
+            <SessionRow photoURL={firebaseUser?.photoURL} email={appUser?.email} onLogout={logout}
+              google={!!firebaseUser?.providerData.some(p => p.providerId === "google.com")} />
+          )}
           {/* Un empleado no ve la lista de miembros, así que no sabe si queda alguien más. */}
           <AccountClosureSection othersRemain={employee ? null : members.length > 1} />
         </SettingsGroup>

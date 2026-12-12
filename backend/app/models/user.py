@@ -33,14 +33,19 @@ class User(Base):
     phone_number: Mapped[str | None] = mapped_column(String(30))
     role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.member)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    whatsapp_phone: Mapped[str | None] = mapped_column(String(20), nullable=True, unique=True, index=True)
+    # No es único: la misma persona puede vincularlo en varias cuentas (una de
+    # hogar y otra de negocio, frontend lib/accounts.ts), verificando el código
+    # en cada una. A cuál va cada mensaje lo decide services/wa_accounts.py.
+    whatsapp_phone: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    # Con el número en varias cuentas, la que recibe los gastos que no dicen de
+    # cuál son. False en todas = todavía no se eligió: el bot pregunta.
+    wa_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
     whatsapp_verify_code: Mapped[str | None] = mapped_column(String(6), nullable=True)
     whatsapp_verify_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # A qué número se mandó el código. `verify_whatsapp` copia de acá a
     # `whatsapp_phone` en vez de confiar en el número que manda el cliente —
     # sin esto el código verificaba cualquier teléfono. No es unique: dos
-    # personas pueden tener una verificación en vuelo contra el mismo número,
-    # y el unique de `whatsapp_phone` es el que decide quién se lo queda.
+    # personas pueden tener una verificación en vuelo contra el mismo número.
     whatsapp_pending_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     whatsapp_verify_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
     whatsapp_gate_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
