@@ -12,7 +12,7 @@
  */
 import type { Auth, User } from "firebase/auth";
 import { GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect, signOut } from "firebase/auth";
-import { authFor, persistenceReady } from "./firebase";
+import { authFor, persistenceReady, slotReady } from "./firebase";
 
 export const MAX_ACCOUNTS = 3;
 const SLOTS = ["default", "acc1", "acc2"] as const;
@@ -74,8 +74,17 @@ function read(): SavedAccount[] {
   }
 }
 
+const CHANGE_EVENT = "tood:accounts";
+
 function write(list: SavedAccount[]) {
   try { localStorage.setItem(LIST_KEY, JSON.stringify(list)); } catch { /* storage bloqueado */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+/** Avisa cuando cambia lo anotado (una cuenta, sus espacios). Devuelve cómo dejar de escuchar. */
+export function onAccountsChange(cb: () => void): () => void {
+  window.addEventListener(CHANGE_EVENT, cb);
+  return () => window.removeEventListener(CHANGE_EVENT, cb);
 }
 
 export function savedAccounts(): SavedAccount[] {
@@ -109,6 +118,15 @@ export function setSpace(slot: string, tenantId: number | null) {
     if (tenantId == null) localStorage.removeItem(SPACE_KEY(slot));
     else localStorage.setItem(SPACE_KEY(slot), String(tenantId));
   } catch { /* storage bloqueado */ }
+}
+
+/** Suma a la lista un espacio recién creado o al que se sumó, antes de pasar a él. */
+export function addSpace(slot: string, space: SpaceInfo) {
+  const list = read();
+  const acc = list.find(a => a.slot === slot);
+  if (!acc?.spaces || acc.spaces.some(s => s.tenantId === space.tenantId)) return;
+  acc.spaces = [...acc.spaces, space];
+  write(list);
 }
 
 /** Anota los espacios de la cuenta de ese lugar. */
@@ -166,9 +184,10 @@ export function places(): Place[] {
     const chosen = activeSpace(acc.slot);
     const base = { slot: acc.slot, uid: acc.uid, email: acc.email, photo: acc.photo };
     if (acc.spaces?.length) {
-      const known = acc.spaces.some(s => s.tenantId === chosen);
+      // Con un espacio elegido que la lista todavía no trae (recién creado), no
+      // se marca otro como el actual: quedaba deshabilitado el que no era.
       for (const s of acc.spaces) {
-        const isChosen = known ? s.tenantId === chosen : s.default;
+        const isChosen = chosen != null ? s.tenantId === chosen : s.default;
         out.push({
           ...base, key: `${acc.slot}:${s.tenantId}`, tenantId: s.tenantId, name: s.name, kind: s.kind,
           current: acc.slot === slot && isChosen,
@@ -212,6 +231,7 @@ export async function restoreAccounts(): Promise<void> {
   const alive: SavedAccount[] = [];
   for (const acc of list) {
     const a = authFor(acc.slot);
+    await slotReady(acc.slot).catch(() => {});
     await a.authStateReady();
     if (a.currentUser && a.currentUser.uid === acc.uid) alive.push(acc);
   }

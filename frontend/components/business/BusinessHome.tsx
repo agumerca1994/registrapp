@@ -8,6 +8,7 @@ import { es } from "date-fns/locale";
 import { ArrowRight, CalendarDays, NotebookPen, Package, Tag } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
+import { SpaceSwitcher } from "@/components/account/SpaceSwitcher";
 import { useAmountsHidden } from "@/contexts/PrivacyContext";
 import { MotionList } from "@/components/ui/motion-list";
 import { formatARS, formatARSRound, formatUSD } from "@/lib/utils";
@@ -363,8 +364,11 @@ export default function BusinessHome() {
       <section className={HOME_BLOCK} style={HOME_BLOCK_TOP}>
         <header className="flex items-end justify-between gap-3 px-1.5">
           <div className="min-w-0">
-            <p className="font-marca text-xs text-white/90">{format(parseISO(today), "EEE d MMM", { locale: es }).replace(/\./g, "")}</p>
-            <h1 className="mt-1 text-[26px] font-medium leading-[1.1] tracking-[-0.035em] truncate">{appUser?.tenant_name || "Tu negocio"}</h1>
+            <p className="font-marca text-xs text-white/90">{format(parseISO(today), "EEE d MMM", { locale: es }).replace(/\./g, "")} · Negocio</p>
+            {/* El nombre abre la lista para pasar a otro espacio, si hay a cuál. */}
+            <h1 className="mt-1 text-[26px] font-medium leading-[1.1] tracking-[-0.035em] min-w-0">
+              <SpaceSwitcher name={appUser?.tenant_name || "Tu negocio"} className="-ml-1" />
+            </h1>
           </div>
           <GlassEye />
         </header>

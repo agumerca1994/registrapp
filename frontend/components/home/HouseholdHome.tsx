@@ -11,6 +11,7 @@ import api from "@/lib/api";
 import { features } from "@/lib/features";
 import { formatARSRound, formatUSD, getErrorMessage } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { SpaceSwitcher } from "@/components/account/SpaceSwitcher";
 import { useAmountsHidden, usePrivacy } from "@/contexts/PrivacyContext";
 import { GLASS, GlassEye, HOME_BLOCK, HOME_BLOCK_TOP } from "@/components/ui/glass";
 import { usePendingShared } from "@/contexts/PendingSharedContext";
@@ -157,8 +158,10 @@ function Greeting({ date }: { date?: string }) {
   return (
     <header className="flex items-end justify-between gap-3 px-2.5">
       <div className="min-w-0">
-        <p className="font-marca text-xs text-white/90 min-h-4">{date && format(parseISO(date), "EEE d MMM", { locale: es })}</p>
+        <p className="font-marca text-xs text-white/90 min-h-4">{date && `${format(parseISO(date), "EEE d MMM", { locale: es })} · Hogar`}</p>
         <h1 className="mt-1.5 text-[34px] font-medium leading-[1.05] tracking-[-0.035em] truncate">{name ? `Hola, ${name}` : "Hola"}</h1>
+        {/* Con otro espacio para elegir, el nombre del hogar abre la lista. */}
+        <SpaceSwitcher name={appUser?.tenant_name || "Tu hogar"} hideAlone className="mt-2.5 -ml-1" />
       </div>
       <GlassEye />
     </header>

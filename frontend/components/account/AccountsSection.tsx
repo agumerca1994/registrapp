@@ -4,11 +4,9 @@ import { useEffect, useState } from "react";
 import { Check, Plus } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  AccountError, MAX_ACCOUNTS, MAX_SPACES, activeSlot, addAccount, places, refreshAllSpaces, savedAccounts, switchTo,
-  takeAddError, type Place,
+  AccountError, MAX_ACCOUNTS, activeSlot, addAccount, onAccountsChange, savedAccounts, switchTo, takeAddError,
+  type SavedAccount,
 } from "@/lib/accounts";
-import { features } from "@/lib/features";
-import { NewSpaceSheet } from "./NewSpaceSheet";
 import { GoogleAvatar } from "./GoogleAvatar";
 import { accountLine } from "./AccountSwitchCards";
 
@@ -19,27 +17,23 @@ import { accountLine } from "./AccountSwitchCards";
  */
 export function AccountsSection() {
   const { logout, logoutAll } = useAuth();
-  const [list, setList] = useState<Place[]>([]);
-  const [sessions, setSessions] = useState(0);
-  const [mySpaces, setMySpaces] = useState(0);
-  const [newSpace, setNewSpace] = useState(false);
+  // Una fila por correo: los hogares y negocios de cada uno están en "Tus espacios".
+  const [list, setList] = useState<SavedAccount[]>([]);
+  const [current, setCurrent] = useState("default");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const load = () => {
-      setList(places());
-      const saved = savedAccounts();
-      setSessions(saved.length);
-      setMySpaces(saved.find(a => a.slot === activeSlot())?.spaces?.length ?? 1);
-    };
+    const load = () => { setList(savedAccounts()); setCurrent(activeSlot()); };
     load();
     setError(takeAddError());
-    if (features.spaces) void refreshAllSpaces().then(load);
+    return onAccountsChange(load);
   }, []);
 
-  const me = list.find(a => a.current);
-  const others = list.filter(a => !a.current);
+  const sessions = list.length;
+  const me = list.find(a => a.slot === current);
+  const others = list.filter(a => a.slot !== current);
+  const line = (a: SavedAccount) => accountLine({ name: a.tenantName ?? null, kind: a.kind ?? null });
 
   const add = async () => {
     setError(null);
@@ -61,34 +55,22 @@ export function AccountsSection() {
           <GoogleAvatar photoURL={me.photo} className="w-10 h-10" />
           <span className="min-w-0 flex-1">
             <span className="block font-semibold text-[15.5px] leading-snug text-foreground truncate">{me.email}</span>
-            <span className="block text-sm leading-snug text-muted-foreground truncate">{accountLine(me)}</span>
+            <span className="block text-sm leading-snug text-muted-foreground truncate">{line(me)}</span>
           </span>
           <Check className="w-5 h-5 shrink-0 text-primary" aria-label="Estás en esta cuenta" />
         </div>
       )}
       {others.map(a => (
-        <button key={a.key} type="button" onClick={() => switchTo(a.slot, a.tenantId)}
+        <button key={a.slot} type="button" onClick={() => switchTo(a.slot)}
           className="w-full text-left flex items-center gap-3 min-h-[64px] py-2.5 border-b border-border">
           <GoogleAvatar photoURL={a.photo} className="w-10 h-10" />
           <span className="min-w-0 flex-1">
             <span className="block font-semibold text-[15.5px] leading-snug text-foreground truncate">{a.email}</span>
-            <span className="block text-sm leading-snug text-muted-foreground truncate">{accountLine(a)}</span>
+            <span className="block text-sm leading-snug text-muted-foreground truncate">{line(a)}</span>
           </span>
           <span className="shrink-0 text-sm font-semibold text-primary">Pasar</span>
         </button>
       ))}
-      {features.spaces && mySpaces < MAX_SPACES && (
-        <button type="button" onClick={() => setNewSpace(true)}
-          className="w-full text-left flex items-center gap-3 min-h-[60px] py-2.5 border-b border-border">
-          <span className="w-10 h-10 rounded-full bg-ink/[0.06] flex items-center justify-center shrink-0">
-            <Plus className="w-5 h-5 text-foreground" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold text-[15.5px] leading-snug text-foreground">Crear otro espacio</span>
-            <span className="block text-sm leading-snug text-muted-foreground">Un hogar o un negocio con este mismo correo</span>
-          </span>
-        </button>
-      )}
       {sessions < MAX_ACCOUNTS && (
         <button type="button" onClick={add} disabled={busy}
           className="w-full text-left flex items-center gap-3 min-h-[60px] py-2.5 border-b border-border disabled:opacity-50">
@@ -116,7 +98,6 @@ export function AccountsSection() {
           </button>
         )}
       </div>
-      {newSpace && <NewSpaceSheet onClose={() => setNewSpace(false)} />}
     </div>
   );
 }

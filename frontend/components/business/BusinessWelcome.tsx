@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SpaceSwitcher } from "@/components/account/SpaceSwitcher";
 import { addDays, format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { ToodAvatar } from "@/components/brand/ToodAvatar";
@@ -81,8 +82,9 @@ export function BusinessWelcome({ tenantName, today, products, onChanged }: {
     <div className="flex min-h-[calc(100dvh-6rem)] -mb-20 flex-col gap-4 md:mb-0 md:min-h-[calc(100dvh-8rem)]">
       <section className={HOME_BLOCK} style={HOME_BLOCK_TOP}>
         <p className="px-1.5 font-marca text-xs text-white/90">
-          {format(parseISO(today), "EEE d MMM", { locale: es }).replace(/\./g, "")} · {tenantName}
+          {format(parseISO(today), "EEE d MMM", { locale: es }).replace(/\./g, "")} · Negocio
         </p>
+        <div className="mt-2 px-1.5"><SpaceSwitcher name={tenantName} className="-ml-1" /></div>
         {/* La t ocupa el alto de las dos líneas; el saludo y la pregunta van uno
             arriba del otro, alineados a la izquierda después de ella. */}
         <div className="mt-4 flex items-center gap-3 px-1.5">

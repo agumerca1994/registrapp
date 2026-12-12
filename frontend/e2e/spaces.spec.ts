@@ -28,30 +28,46 @@ async function cleanup(page: Page) {
 }
 
 test("espacios: crear un negocio con el mismo correo, pasar entre los dos y eliminar sólo ese", async ({ page }) => {
+  // Recorre muchas pantallas: con el tope de 30 s se cortaba sin limpiar.
+  test.setTimeout(120_000);
   await page.goto("/settings");
-  const box = page.getByTestId("accounts");
-  await expect(box.getByText("Hogar · E2E Test Household")).toBeVisible();
+  const spaces = page.getByTestId("spaces");
+  await expect(spaces.getByText("E2E Test Household")).toBeVisible();
+  // Lo que haya dejado una corrida cortada a la mitad.
+  await page.waitForFunction(() => !!(window as unknown as { __e2e?: { authFor(s: string): { currentUser: unknown } } })
+    .__e2e?.authFor("default").currentUser);
+  await cleanup(page);
+  await page.reload();
   try {
-    await box.getByRole("button", { name: /Crear otro espacio/ }).click();
+    await spaces.getByRole("button", { name: /Crear otro espacio/ }).click();
     const sheet = page.getByRole("dialog", { name: "Otro espacio" });
     await sheet.getByRole("button", { name: "Mi negocio" }).click();
     await sheet.getByLabel("Nombre").fill(NAME);
     await sheet.getByRole("button", { name: "Crear", exact: true }).click();
     await page.waitForURL(/\/dashboard/);
 
-    // Abre en el negocio nuevo, con el mismo correo.
-    await page.goto("/settings");
-    await expect(box.getByText(`Negocio · ${NAME}`)).toBeVisible();
-    const home = box.getByRole("button", { name: /e2e@registrapp\.local.*E2E Test Household/ });
-    await expect(home).toBeVisible();
+    // Abre en el negocio nuevo: el nombre es el chip para cambiar de espacio.
+    const chip = page.getByRole("button", { name: `${NAME}. Cambiar de espacio` });
+    await expect(chip).toBeVisible();
+    const pick = page.getByRole("dialog", { name: "Pasar a" });
+    // Un toque antes de que la página termine de cargar no abre nada.
+    await expect(async () => {
+      await chip.click();
+      await expect(pick).toBeVisible({ timeout: 1500 });
+    }).toPass();
+    await pick.getByRole("button", { name: /E2E Test Household/ }).click();
+    await page.waitForURL(/\/dashboard/);
+    await expect(page.getByText(/· Hogar/)).toBeVisible();
 
-    // Pasar al hogar y volver.
-    await home.click();
-    await page.waitForURL(/\/dashboard/);
+    // Desde Configuración: la tarjeta del negocio muestra su código y deja pasar.
     await page.goto("/settings");
-    await expect(box.getByText("Hogar · E2E Test Household")).toBeVisible();
-    await box.getByRole("button", { name: new RegExp(`Negocio · ${NAME}`) }).click();
+    await expect(spaces.getByText("Estás acá")).toHaveCount(1);
+    await spaces.getByRole("button", { name: new RegExp(NAME) }).click();
+    const card = page.getByRole("dialog", { name: NAME });
+    await expect(card.getByText("Código del negocio")).toBeVisible();
+    await card.getByRole("button", { name: `Pasar a ${NAME}` }).click();
     await page.waitForURL(/\/dashboard/);
+    await expect(page.getByText(/· Negocio/)).toBeVisible();
 
     // Eliminar sólo el negocio: el hogar sigue, con el mismo login.
     await page.goto("/settings");
@@ -62,8 +78,8 @@ test("espacios: crear un negocio con el mismo correo, pasar entre los dos y elim
     await del.getByRole("button", { name: "Eliminar definitivamente" }).click();
     await page.waitForURL(/\/dashboard/);
     await page.goto("/settings");
-    await expect(box.getByText("Hogar · E2E Test Household")).toBeVisible();
-    await expect(box.getByText(`Negocio · ${NAME}`)).toHaveCount(0);
+    await expect(spaces.getByText("E2E Test Household")).toBeVisible();
+    await expect(spaces.getByText(NAME)).toHaveCount(0);
   } finally {
     await cleanup(page);
   }
