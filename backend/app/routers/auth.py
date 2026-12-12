@@ -505,6 +505,14 @@ async def verify_whatsapp(
             "15000 supermercado\n"
             "2500 nafta"
         )
+        # El mismo número en otra cuenta (hogar y negocio): se dice cómo se reparten.
+        from app.services import wa_accounts
+        from app.services.participants import find_users_by_phone
+
+        note = wa_accounts.linked_note(
+            await wa_accounts.accounts_for(db, await find_users_by_phone(user.whatsapp_phone or "", db)))
+        if note:
+            welcome = f"{welcome}\n\n{note}"
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 await client.post(

@@ -127,6 +127,9 @@ async def claim(db: AsyncSession, user, raw: str) -> tuple[list[str], int]:
 
     if len(row.phone) > 20:  # no entra en users.whatsapp_phone: no es un número común
         raise HTTPException(status_code=404, detail="Ese link ya no sirve. Escribile de nuevo a tood y te manda otro.")
+    # Ya vinculado a otra cuenta, no: el link se puede reenviar, y con el
+    # número en dos cuentas quien lo abra recibiría los mensajes del dueño. Una
+    # segunda cuenta de la misma persona lo vincula con el código.
     other = await find_user_by_phone(row.phone, db)
     if other is not None and other.id != user.id:
         raise HTTPException(status_code=409, detail="Ese número ya está vinculado a otra cuenta de tood.")
