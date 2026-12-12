@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.28.0",
+    date: "2026-12-12",
+    notes: [
+      "Varias cuentas en el mismo celular: en Configuración → \"Tu cuenta\", \"Agregar cuenta\" entra con otro correo, y pasás de una a otra sin volver a iniciar sesión. Con más de una, \"Más\" las muestra arriba para cambiar de un toque.",
+      "Te llegan los avisos de todas tus cuentas, cada uno con el nombre de la suya.",
+      "WhatsApp: podés vincular el mismo número en tu hogar y en tu negocio. Las ventas van al negocio; para los gastos te pregunta la primera vez a cuál van, y podés decir «de negocio» o «de casa».",
+    ],
+  },
+  {
     version: "1.27.1",
     date: "2026-12-11",
     notes: [
