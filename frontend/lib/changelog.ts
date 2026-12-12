@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.28.1",
+    date: "2026-12-12",
+    notes: [
+      "En el iPhone, con la app instalada, \"Agregar cuenta\" ya no se queda esperando después de elegir el correo.",
+    ],
+  },
+  {
     version: "1.28.0",
     date: "2026-12-12",
     notes: [
