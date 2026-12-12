@@ -79,7 +79,7 @@ export function AccountsSection() {
             <span className="block font-semibold text-[15.5px] leading-snug text-foreground">
               {busy ? "Un momento…" : "Agregar cuenta"}
             </span>
-            <span className="block text-sm leading-snug text-muted-foreground">Otro Google, para tu hogar o tu negocio</span>
+            <span className="block text-sm leading-snug text-muted-foreground">Iniciá sesión con otro correo y creá una cuenta</span>
           </span>
         </button>
       )}
