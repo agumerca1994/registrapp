@@ -3,6 +3,7 @@
 import { getApps, initializeApp } from "firebase/app";
 import { getMessaging, getToken, isSupported, onMessage } from "firebase/messaging";
 import api from "@/lib/api";
+import { openAccounts } from "@/lib/accounts";
 import { ensureServiceWorker } from "@/lib/sw";
 
 /**
@@ -161,10 +162,23 @@ export async function enablePush(): Promise<PushState> {
       return "granted";
     }
 
-    await api.post("/notifications/device-tokens", {
-      token,
-      platform: isIOS() ? (isStandalone() ? "ios-pwa" : "ios") : navigator.platform || "web",
-    });
+    // El mismo celular recibe los avisos de cada cuenta abierta en él
+    // (lib/accounts.ts): se registra a nombre de cada una, con su propio token
+    // de sesión, y con la lista de las que siguen abiertas.
+    const platform = isIOS() ? (isStandalone() ? "ios-pwa" : "ios") : navigator.platform || "web";
+    const open = openAccounts();
+    const accounts = open.map(u => u.uid);
+    for (const user of open) {
+      try {
+        await api.post("/notifications/device-tokens", { token, platform, accounts }, {
+          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+        });
+      } catch (err) {
+        // Una cuenta recién agregada que todavía no creó su hogar o negocio no
+        // existe en el backend: se registra en el próximo arranque.
+        console.warn("push: no se pudo registrar una de las cuentas", err);
+      }
+    }
     localStorage.setItem(LAST_TOKEN_KEY, token);
   } catch (err) {
     // El permiso ya está dado; lo que falló es el registro. No se pierde nada
@@ -188,16 +202,21 @@ export async function syncPushToken(): Promise<void> {
 
 /** Baja del dispositivo. La llama el logout: el que venga después a este
  *  navegador no tiene por qué recibir los avisos del anterior. */
-export async function disablePush(): Promise<void> {
+export async function disablePush(opts: { allAccounts?: boolean } = {}): Promise<void> {
   const token = typeof window !== "undefined" ? localStorage.getItem(LAST_TOKEN_KEY) : null;
   if (!token) return;
+  // Con otras cuentas abiertas, la baja es sólo de ésta: las demás siguen
+  // recibiendo sus avisos en este celular.
+  const others = openAccounts().length > 1 && !opts.allAccounts;
   try {
-    await api.delete("/notifications/device-tokens", { data: { token } });
+    await api.delete("/notifications/device-tokens", {
+      data: others ? { token, accounts: openAccounts().map(u => u.uid) } : { token },
+    });
   } catch {
     // Si no se pudo dar de baja, el backend lo va a limpiar solo cuando FCM
     // le diga que el token ya no existe.
   }
-  localStorage.removeItem(LAST_TOKEN_KEY);
+  if (!others) localStorage.removeItem(LAST_TOKEN_KEY);
 }
 
 /** Avisos con la app en primer plano. El SW no los ve — ahí no hay

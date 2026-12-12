@@ -58,6 +58,18 @@ function setActive(slot: string) {
   try { localStorage.setItem(ACTIVE_KEY, slot); } catch { /* storage bloqueado */ }
 }
 
+/** Los usuarios con sesión abierta en este dispositivo (la activa primero). */
+export function openAccounts(): User[] {
+  const users: User[] = [];
+  const active = authFor(activeSlot()).currentUser;
+  if (active) users.push(active);
+  for (const acc of read()) {
+    const u = authFor(acc.slot).currentUser;
+    if (u && !users.some(x => x.uid === u.uid)) users.push(u);
+  }
+  return users;
+}
+
 /** La sesión de la cuenta en la que se está. La usa api.ts para el token. */
 export function activeAuth(): Auth {
   return authFor(activeSlot());
@@ -76,6 +88,18 @@ export async function restoreAccounts(): Promise<void> {
     if (a.currentUser && a.currentUser.uid === acc.uid) alive.push(acc);
   }
   write(alive);
+  // Un aviso de otra cuenta abierta en este celular trae `?cuenta=<uid>`
+  // (backend services/push.py): al tocarlo, la app abre en esa cuenta.
+  try {
+    const url = new URL(window.location.href);
+    const uid = url.searchParams.get("cuenta");
+    if (uid) {
+      const target = alive.find(a => a.uid === uid);
+      if (target) setActive(target.slot);
+      url.searchParams.delete("cuenta");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch { /* sin URL no hay nada que leer */ }
   const active = activeSlot();
   const activeUser = authFor(active).currentUser;
   if (!activeUser) {

@@ -163,7 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logoutAll = async () => {
-    await disablePush().catch(() => {});
+    await disablePush({ allAccounts: true }).catch(() => {});
     await signOutAll();
     setAppUser(null);
   };

@@ -24,6 +24,9 @@ async def _get_db_user(firebase_user: dict, db: AsyncSession) -> User:
 class DeviceTokenIn(BaseModel):
     token: str = Field(min_length=10, max_length=512)
     platform: str | None = Field(default=None, max_length=40)
+    # Las cuentas (firebase_uid) con sesión en este navegador. El token deja de
+    # ser de las que no están. Sin la lista, queda sólo a nombre de quien llama.
+    accounts: list[str] | None = Field(default=None, max_length=5)
 
 
 class DeviceTokenOut(BaseModel):
@@ -48,6 +51,7 @@ async def register_device(
         tenant_id=user.tenant_id,
         token=body.token,
         platform=body.platform,
+        accounts=body.accounts,
     )
     return DeviceTokenOut(registered=True)
 
@@ -89,5 +93,6 @@ async def unregister_device(
     peor que el riesgo de que alguien borre un registro que igual va a volver
     en el próximo arranque de su dueño.
     """
-    await _get_db_user(firebase_user, db)
-    await push.unregister_token(db, body.token)
+    user = await _get_db_user(firebase_user, db)
+    # Sólo para esta cuenta: las otras abiertas en el mismo navegador siguen.
+    await push.unregister_token(db, body.token, user.id if body.accounts is not None else None)

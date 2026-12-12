@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import String, DateTime, ForeignKey, func
+from sqlalchemy import String, DateTime, ForeignKey, Index, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -12,18 +12,21 @@ class DeviceToken(Base):
     cada uno tiene su token. Notificar significa mandarle a todos los tokens
     vivos de esa persona.
 
-    `token` es único a nivel global, no por usuario, y eso es a propósito: si
-    dos personas se loguean en el mismo navegador, FCM les da el mismo token, y
-    el que se registra último es el dueño. Dejarlo repetido mandaría el aviso de
-    una a la pantalla de la otra.
+    Lo único es (token, usuario): con varias cuentas abiertas en el mismo
+    celular (frontend lib/accounts.ts) el token es de cada una. Las que ya no
+    tienen sesión en ese navegador las saca el alta, que recibe la lista de las
+    que siguen abiertas; un cliente que no la manda deja el token a nombre de
+    quien lo registra, como antes, para que dos personas que se turnan el mismo
+    navegador no reciban los avisos de la otra.
     """
 
     __tablename__ = "device_tokens"
+    __table_args__ = (Index("uq_device_tokens_token_user", "token", "user_id", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    token: Mapped[str] = mapped_column(String(512), unique=True, index=True)
+    token: Mapped[str] = mapped_column(String(512), index=True)
     # Sólo para poder mirar desde dónde entra la gente cuando algo no llega;
     # nada de la lógica depende de esto.
     platform: Mapped[str | None] = mapped_column(String(40), nullable=True)

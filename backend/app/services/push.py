@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.device_token import DeviceToken
+from app.models.tenant import Tenant
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -44,16 +45,24 @@ async def tokens_for_users(db: AsyncSession, user_ids: list[int]) -> list[Device
 
 
 async def register_token(
-    db: AsyncSession, *, user_id: int, tenant_id: int, token: str, platform: str | None
+    db: AsyncSession, *, user_id: int, tenant_id: int, token: str, platform: str | None,
+    accounts: list[str] | None = None,
 ) -> DeviceToken:
-    """Alta o refresco de un token.
+    """Alta o refresco de un token para una cuenta.
 
     El mismo navegador devuelve el mismo token siempre, así que registrarse dos
-    veces tiene que ser idempotente. Y si el token ya estaba a nombre de otra
-    persona — dos cuentas en un mismo navegador — pasa a ser de quien lo
-    registra ahora: es esa persona la que está mirando esa pantalla.
+    veces tiene que ser idempotente. `accounts` son las cuentas (firebase_uid)
+    que siguen con sesión en ese navegador: el token deja de ser de las demás.
+    Sin la lista (un cliente viejo, o una sola cuenta), queda sólo a nombre de
+    quien lo registra: es esa persona la que está mirando esa pantalla.
     """
-    existing = await db.scalar(select(DeviceToken).where(DeviceToken.token == token))
+    others = select(DeviceToken.id).where(DeviceToken.token == token, DeviceToken.user_id != user_id)
+    if accounts is not None:
+        keep = select(User.id).where(User.firebase_uid.in_(accounts or [""]))
+        others = others.where(DeviceToken.user_id.not_in(keep))
+    await db.execute(delete(DeviceToken).where(DeviceToken.id.in_(others)))
+    existing = await db.scalar(select(DeviceToken).where(
+        DeviceToken.token == token, DeviceToken.user_id == user_id))
     if existing:
         existing.user_id = user_id
         existing.tenant_id = tenant_id
@@ -70,8 +79,13 @@ async def register_token(
     return row
 
 
-async def unregister_token(db: AsyncSession, token: str) -> None:
-    await db.execute(delete(DeviceToken).where(DeviceToken.token == token))
+async def unregister_token(db: AsyncSession, token: str, user_id: int | None = None) -> None:
+    """Baja del dispositivo. Con `user_id`, sólo para esa cuenta: las otras
+    cuentas abiertas en el mismo celular siguen recibiendo sus avisos."""
+    q = delete(DeviceToken).where(DeviceToken.token == token)
+    if user_id is not None:
+        q = q.where(DeviceToken.user_id == user_id)
+    await db.execute(q)
     await db.commit()
 
 
@@ -102,37 +116,47 @@ async def send_to_users(
 
     # `data` viaja además del `notification` porque es lo único que el service
     # worker puede leer para saber a dónde llevar al usuario cuando toca el
-    # aviso. El `notification` lo pinta el sistema operativo; el `data` es
-    # nuestro, y lleva la ruta relativa.
-    #
-    # `fcm_options.link`, en cambio, exige una URL absoluta y HTTPS: pasarle
-    # "/shared" hace que firebase-admin levante ValueError al ARMAR el mensaje,
-    # antes de tocar la red — o sea que rompe igual con FCM perfectamente
-    # configurado. Por eso se construye desde FRONTEND_URL, y se omite cuando no
-    # es https (dev local sobre http): el service worker igual sabe navegar con
-    # `data.url`, así que no se pierde nada.
-    link = f"{settings.FRONTEND_URL.rstrip('/')}{path}"
-    fcm_options = (
-        messaging.WebpushFCMOptions(link=link) if link.startswith("https://") else None
-    )
+    # aviso. `fcm_options.link`, en cambio, exige una URL absoluta y HTTPS:
+    # pasarle "/shared" hace que firebase-admin levante ValueError al ARMAR el
+    # mensaje, antes de tocar la red. Por eso se construye desde FRONTEND_URL y
+    # se omite cuando no es https (dev local): el service worker igual navega
+    # con `data.url`.
+    # Un celular con varias cuentas abiertas (frontend lib/accounts.ts) tiene el
+    # mismo token en cada una: ahí el aviso dice de qué cuenta es, y al tocarlo
+    # la app pasa a esa cuenta (`?cuenta=`, que lee lib/accounts.ts).
+    shared = await _shared_tokens(db, [r.token for r in rows])
+    who = await _accounts(db, [r.user_id for r in rows if r.token in shared])
 
-    message = messaging.MulticastMessage(
-        tokens=[r.token for r in rows],
-        notification=messaging.Notification(title=title, body=body),
-        data={"url": path},
-        webpush=messaging.WebpushConfig(
-            notification=messaging.WebpushNotification(
-                title=title, body=body, icon="/icon", badge="/icon", tag="registrapp"
+    def build(row: DeviceToken) -> messaging.Message:
+        t, url, data = title, path, {"url": path}
+        if row.token in shared and row.user_id in who:
+            uid, name = who[row.user_id]
+            t = f"{name} · {title}" if name else title
+            url = f"{path}{'&' if '?' in path else '?'}cuenta={uid}"
+            data = {"url": url}
+        row_link = f"{settings.FRONTEND_URL.rstrip('/')}{url}"
+        opts = messaging.WebpushFCMOptions(link=row_link) if row_link.startswith("https://") else None
+        return messaging.Message(
+            token=row.token,
+            notification=messaging.Notification(title=t, body=body),
+            data=data,
+            webpush=messaging.WebpushConfig(
+                notification=messaging.WebpushNotification(
+                    # Cada cuenta su `tag`: si no, el aviso de una reemplaza al de la otra.
+                    title=t, body=body, icon="/icon", badge="/icon",
+                    tag="registrapp" if row.token not in shared else f"registrapp-{row.user_id}",
+                ),
+                fcm_options=opts,
             ),
-            fcm_options=fcm_options,
-        ),
-    )
+        )
+
+    messages = [build(r) for r in rows]
 
     try:
-        # `send_each_for_multicast` es sincrónico y hace I/O de red. Llamarlo
-        # derecho desde acá trabaría el event loop de todo el backend mientras
-        # habla con Google, así que va a un thread.
-        response = await asyncio.to_thread(messaging.send_each_for_multicast, message)
+        # `send_each` es sincrónico y hace I/O de red. Llamarlo derecho desde
+        # acá trabaría el event loop de todo el backend mientras habla con
+        # Google, así que va a un thread.
+        response = await asyncio.to_thread(messaging.send_each, messages)
     except Exception:
         # FCM caído, credencial mal, proyecto sin Cloud Messaging habilitado.
         logger.exception("push: no se pudo enviar a %d dispositivo(s)", len(rows))
@@ -151,3 +175,23 @@ async def send_to_users(
 
     await _drop_tokens(db, dead)
     return response.success_count
+
+
+async def _shared_tokens(db: AsyncSession, tokens: list[str]) -> set[str]:
+    """Los tokens que están a nombre de más de una cuenta."""
+    if not tokens:
+        return set()
+    rows = await db.execute(
+        select(DeviceToken.token).where(DeviceToken.token.in_(set(tokens)))
+        .group_by(DeviceToken.token).having(func.count() > 1))
+    return {t for (t,) in rows.all()}
+
+
+async def _accounts(db: AsyncSession, user_ids: list[int]) -> dict[int, tuple[str, str | None]]:
+    """firebase_uid y nombre de la cuenta (el hogar o el negocio) de cada usuario."""
+    if not user_ids:
+        return {}
+    rows = await db.execute(
+        select(User.id, User.firebase_uid, Tenant.name).join(Tenant, Tenant.id == User.tenant_id)
+        .where(User.id.in_(set(user_ids))))
+    return {uid: (fuid, name) for uid, fuid, name in rows.all()}
