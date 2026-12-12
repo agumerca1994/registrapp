@@ -36,6 +36,7 @@ export function AccountSwitchCards({ onSwitch }: { onSwitch?: () => void }) {
             <span className="block font-semibold text-[15px] leading-snug text-foreground truncate">{a.email}</span>
             <span className="block text-sm leading-snug text-muted-foreground truncate">{accountLine(a)}</span>
           </span>
+          <span className="shrink-0 text-sm font-semibold text-primary">Ir a</span>
         </button>
       ))}
     </div>
