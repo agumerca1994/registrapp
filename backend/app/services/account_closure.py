@@ -258,10 +258,19 @@ async def _shred_user(db: AsyncSession, shred: _Shredder, user: User) -> None:
     user.deleted_at = utcnow()
 
 
-async def delete_account(db: AsyncSession, user: User) -> str:
+async def delete_account(db: AsyncSession, user: User) -> str | None:
     """Seudonimiza la cuenta (y el tenant, si era la última persona). No
-    commitea. Devuelve el uid de Firebase a borrar después del commit."""
+    commitea. Devuelve el uid de Firebase a borrar después del commit, o None si
+    esa persona sigue teniendo otros espacios con el mismo login
+    (core/spaces.py): borrar el usuario de Google la dejaría afuera de ellos."""
+    from app.core.spaces import ALL_SPACES
+
     firebase_uid = user.firebase_uid
+    other_spaces = await db.scalar(
+        select(User.id).where(
+            User.firebase_uid == firebase_uid, User.id != user.id, User.deleted_at.is_(None),
+        ).limit(1).execution_options(**{ALL_SPACES: True})
+    )
     others = await db.scalar(
         select(User.id).where(
             User.tenant_id == user.tenant_id, User.id != user.id, User.deleted_at.is_(None),
@@ -279,9 +288,15 @@ async def delete_account(db: AsyncSession, user: User) -> str:
     else:
         tenant = await db.get(Tenant, user.tenant_id)
         await _shred_tenant(db, shred, tenant, user.id)
+    if other_spaces is not None and user.space_default:
+        # El espacio que abre por defecto pasa a otro de los que quedan.
+        nxt = await db.get(User, other_spaces, execution_options={ALL_SPACES: True})
+        if nxt is not None:
+            nxt.space_default = True
+        user.space_default = False
     await _shred_user(db, shred, user)
     await db.flush()
-    return firebase_uid
+    return None if other_spaces is not None else firebase_uid
 
 
 async def delete_firebase_user(uid: str) -> None:

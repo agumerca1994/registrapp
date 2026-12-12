@@ -684,7 +684,8 @@ async def delete_account(
     user = await _me_with_tenant(firebase_user, db)
     uid = await account_closure.delete_account(db, user)
     await db.commit()
-    await account_closure.delete_firebase_user(uid)
+    if uid:
+        await account_closure.delete_firebase_user(uid)
 
 
 class MemberRoleBody(BaseModel):
