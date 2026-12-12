@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeftRight } from "lucide-react";
 import { features } from "@/lib/features";
 import { activeSlot, savedAccounts, switchTo, type SavedAccount } from "@/lib/accounts";
 import { GoogleAvatar } from "./GoogleAvatar";
@@ -29,7 +28,7 @@ export function AccountSwitchCards({ onSwitch }: { onSwitch?: () => void }) {
   return (
     <div className="space-y-2 mb-2" data-testid="account-switch">
       {others.map(a => (
-        <button key={a.slot} type="button"
+        <button key={a.slot} type="button" aria-label={`Pasar a ${a.email ?? "esta cuenta"}`}
           onClick={() => { onSwitch?.(); switchTo(a.slot); }}
           className="w-full text-left flex items-center gap-3 rounded-[22px] p-3 border bg-white/70 border-white/80 active:scale-[0.98] transition-transform duration-100">
           <GoogleAvatar photoURL={a.photo} className="w-10 h-10" />
@@ -37,7 +36,6 @@ export function AccountSwitchCards({ onSwitch }: { onSwitch?: () => void }) {
             <span className="block font-semibold text-[15px] leading-snug text-foreground truncate">{a.email}</span>
             <span className="block text-sm leading-snug text-muted-foreground truncate">{accountLine(a)}</span>
           </span>
-          <ArrowLeftRight className="w-5 h-5 shrink-0 text-muted-foreground" aria-label="Pasar a esta cuenta" />
         </button>
       ))}
     </div>
