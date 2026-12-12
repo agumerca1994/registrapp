@@ -69,6 +69,6 @@ async def test_a_shared_device_says_which_account_and_opens_it(db, monkeypatch):
     by_token = {m.token: m for m in sent}
     shared = by_token["tok-123456"]
     assert shared.notification.title == "Rotisería · ¿Vendiste algo?"
-    assert shared.data == {"url": "/ventas?nueva=1&cuenta=local"}
+    assert shared.data == {"url": "/ventas?nueva=1&cuenta=local&espacio=2"}
     alone = by_token["solo-del-local"]
     assert alone.notification.title == "¿Vendiste algo?" and alone.data == {"url": "/ventas?nueva=1"}

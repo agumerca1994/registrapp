@@ -40,6 +40,8 @@ async def tokens_for_users(db: AsyncSession, user_ids: list[int]) -> list[Device
         select(DeviceToken)
         .join(User, User.id == DeviceToken.user_id)
         .where(DeviceToken.user_id.in_(user_ids), User.paused_at.is_(None))
+        # Un aviso puede ir a otro espacio de quien hace el pedido (core/spaces.py).
+        .execution_options(tood_all_spaces=True)
     )
     return list(rows.all())
 
@@ -130,9 +132,10 @@ async def send_to_users(
     def build(row: DeviceToken) -> messaging.Message:
         t, url, data = title, path, {"url": path}
         if row.token in shared and row.user_id in who:
-            uid, name = who[row.user_id]
+            uid, name, tenant_id = who[row.user_id]
             t = f"{name} · {title}" if name else title
-            url = f"{path}{'&' if '?' in path else '?'}cuenta={uid}"
+            # `espacio`: dos espacios del mismo correo comparten el uid (core/spaces.py).
+            url = f"{path}{'&' if '?' in path else '?'}cuenta={uid}&espacio={tenant_id}"
             data = {"url": url}
         row_link = f"{settings.FRONTEND_URL.rstrip('/')}{url}"
         opts = messaging.WebpushFCMOptions(link=row_link) if row_link.startswith("https://") else None
@@ -187,11 +190,13 @@ async def _shared_tokens(db: AsyncSession, tokens: list[str]) -> set[str]:
     return {t for (t,) in rows.all()}
 
 
-async def _accounts(db: AsyncSession, user_ids: list[int]) -> dict[int, tuple[str, str | None]]:
-    """firebase_uid y nombre de la cuenta (el hogar o el negocio) de cada usuario."""
+async def _accounts(db: AsyncSession, user_ids: list[int]) -> dict[int, tuple[str, str | None, int]]:
+    """firebase_uid, nombre y id de la cuenta (el hogar o el negocio) de cada usuario."""
+    from app.core.spaces import ALL_SPACES
+
     if not user_ids:
         return {}
     rows = await db.execute(
-        select(User.id, User.firebase_uid, Tenant.name).join(Tenant, Tenant.id == User.tenant_id)
-        .where(User.id.in_(set(user_ids))))
-    return {uid: (fuid, name) for uid, fuid, name in rows.all()}
+        select(User.id, User.firebase_uid, Tenant.name, Tenant.id).join(Tenant, Tenant.id == User.tenant_id)
+        .where(User.id.in_(set(user_ids))).execution_options(**{ALL_SPACES: True}))
+    return {uid: (fuid, name, tid) for uid, fuid, name, tid in rows.all()}
