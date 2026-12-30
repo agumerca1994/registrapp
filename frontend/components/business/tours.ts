@@ -101,7 +101,7 @@ export const EXPENSE_BUSINESS_STEPS: Step[] = [
 ];
 
 export const EXPENSES_BUSINESS_INTRO_STEPS: Step[] = [
-  step("expenses-filter", "Encontrar un gasto", "Buscá por descripción o categoría. Con Personalizado filtrás por fecha, categoría o medio de pago."),
+  step("expenses-filter", "Encontrar un gasto", "Hoy muestra sólo lo de hoy. Con la lupa buscás por descripción o categoría, y con Personalizado filtrás por fecha, categoría o medio de pago."),
   addStep("expenses-add", "Nuevo egreso", "Monto, categoría y, si corresponde, proveedor o empleado. Si es mercadería para vender, también entra al stock."),
 ];
 

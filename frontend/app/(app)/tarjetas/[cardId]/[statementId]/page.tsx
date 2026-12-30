@@ -19,7 +19,7 @@ import { ParticipantPicker, type PickedParticipant } from "@/components/Particip
 import { equalSplit, remainder, sumMatches, toCents } from "@/lib/split";
 import {
   FilterBar, FilterRow, FilterPanel, SortChip, FilterChip, PillSelect,
-  PillDateRange, ClearFilters, CollapsibleSearch,
+  PillDateRange, ClearFilters, CollapsibleSearch, ChipScroll, TodayChip, isTodayRange, localToday,
 } from "@/components/ui/filters";
 import { useReaccion } from "@/components/brand/ToodReaccion";
 import { MotionList } from "@/components/ui/motion-list";
@@ -678,7 +678,9 @@ export default function StatementDetailPage() {
     await load();
   };
 
-  const panelFilterActive = !!(categoryFilter || typeFilter || loadedByFilter || currencyFilter || dateFrom || dateTo);
+  const today = isTodayRange(dateFrom, dateTo);
+  const otherFilters = !!(categoryFilter || typeFilter || loadedByFilter || currencyFilter);
+  const panelFilterActive = otherFilters || !!(dateFrom || dateTo);
   const clearPanelFilters = () => {
     setCategoryFilter(""); setTypeFilter(""); setLoadedByFilter(""); setCurrencyFilter("");
     setDateFrom(""); setDateTo("");
@@ -814,6 +816,11 @@ export default function StatementDetailPage() {
   const pendingTotals = totalsByCurrency(statement.items.filter(i => i.recurrence_status === "pending"));
   const shown = totalsByCurrency(visibleItems);
   const filtering = visibleItems.length !== statement.items.length;
+  // En un resumen que ya cerró no puede entrar una compra de hoy: ahí "Hoy" no se ofrece.
+  const todayIso = localToday();
+  const canHaveToday = statement.items.some(i => i.item_date === todayIso) || (statement.closing_date
+    ? statement.closing_date >= todayIso
+    : `${statement.year}-${String(statement.month).padStart(2, "0")}` >= todayIso.slice(0, 7));
   const due = statement.due_date || statement.due_date_effective;
   const byDate = !sort || sort === "date";
   const hasUsdInBreakdown = breakdown.some(r => r.total_usd > 0) && breakdown.some(r => r.total > 0);
@@ -883,13 +890,16 @@ export default function StatementDetailPage() {
             />
             {!searchOpen && (
               <>
-                {(Object.keys(SORT_LABELS) as SortKey[]).map(key => (
-                  <SortChip key={key} label={SORT_LABELS[key]}
-                    active={sort === key} dir={order} onClick={() => toggleSort(key)} />
-                ))}
+                <ChipScroll>
+                  {canHaveToday && <TodayChip from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />}
+                  {(Object.keys(SORT_LABELS) as SortKey[]).map(key => (
+                    <SortChip key={key} label={SORT_LABELS[key]}
+                      active={sort === key} dir={order} onClick={() => toggleSort(key)} />
+                  ))}
+                </ChipScroll>
                 <FilterChip
                   label="Personalizado" icon={SlidersHorizontal}
-                  active={panelFilterActive}
+                  active={otherFilters || (panelFilterActive && !today)}
                   onClick={() => setShowCustomFilter(v => !v)}
                 />
               </>
@@ -930,7 +940,11 @@ export default function StatementDetailPage() {
             <Button className="mt-4 h-11" onClick={() => setShowAddForm(true)}>Agregar gasto</Button>
           </div>
         ) : visibleItems.length === 0 ? (
-          <p className="py-6 text-[15px] text-muted-foreground">Ningún gasto coincide con la búsqueda o los filtros.</p>
+          <p className="py-6 text-[15px] text-muted-foreground">
+            {today && !otherFilters && !search.trim()
+              ? "Hoy todavía no se registró ningún gasto en este resumen."
+              : "Ningún gasto coincide con la búsqueda o los filtros."}
+          </p>
         ) : (
           <MotionList>
             {visibleItems.map((item, i) => {
