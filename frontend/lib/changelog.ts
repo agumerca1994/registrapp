@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.29.0",
+    date: "2026-12-30",
+    notes: [
+      "Botón Hoy en Egresos y en el resumen de la tarjeta: ves sólo lo de hoy, o que todavía no cargaste nada.",
+      "En Ventas, si estás mirando otro día, volvés a hoy con un toque.",
+    ],
+  },
+  {
     version: "1.28.4",
     date: "2026-12-12",
     notes: [
