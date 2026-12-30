@@ -136,11 +136,20 @@ export default function VentasPage() {
       <section className={BLOCK}>
         <header className="flex items-center justify-between gap-2 px-1.5">
           <h1 className="text-[26px] md:text-3xl font-medium tracking-[-0.035em]">Ventas</h1>
-          <DayPill label={pillLabel} data-tour="sales-day"
-            onPrev={() => setDay(format(addDays(date, -1), "yyyy-MM-dd"))}
-            onNext={() => setDay(format(addDays(date, 1), "yyyy-MM-dd"))}
-            prevDisabled={employee && day <= yesterday}
-            nextDisabled={day >= today} />
+          <div className="flex items-center gap-1.5">
+            {/* Volver de un toque: la pantalla ya abre en hoy. */}
+            {!isToday && (
+              <button type="button" onClick={() => setDay(today)}
+                className="h-10 px-3.5 rounded-full bg-white text-ink text-sm font-semibold active:scale-[0.97] transition-transform duration-100">
+                Hoy
+              </button>
+            )}
+            <DayPill label={pillLabel} data-tour="sales-day"
+              onPrev={() => setDay(format(addDays(date, -1), "yyyy-MM-dd"))}
+              onNext={() => setDay(format(addDays(date, 1), "yyyy-MM-dd"))}
+              prevDisabled={employee && day <= yesterday}
+              nextDisabled={day >= today} />
+          </div>
         </header>
 
         {loading && !summary ? (

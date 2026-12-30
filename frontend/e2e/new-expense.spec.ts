@@ -242,3 +242,50 @@ test("editar un egreso usa el mismo formulario, sin las preguntas de alta", asyn
     await cleanup(a, desc);
   }
 });
+
+test("Hoy: deja sólo lo de hoy, en Egresos y en el resumen de la tarjeta", async ({ page, request }) => {
+  const desc = `E2E Hoy ${Date.now()}`;
+  await page.goto("/expenses");
+  const a = api(request, await tokenOf(page));
+  const name = await ensureCategory(a);
+  const cats: { id: number; name: string }[] = await a.get("/expenses/categories");
+  const category_id = cats.find(c => c.name === name)!.id;
+  // Hoy y otro día del mismo mes: mañana, como un recurrente con fecha por venir,
+  // o ayer si hoy es fin de mes.
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const now = new Date();
+  const near = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+  const other = near(1).getMonth() === now.getMonth() ? near(1) : near(-1);
+  const card = await a.post("/credit-cards", { bank: "E2E Banco", alias: desc, last_four: "0000" });
+  try {
+    for (const [d, label] of [[now, "de hoy"], [other, "de otro día"]] as const) {
+      await a.post("/expenses/entries", { amount: 1000, description: `${desc} ${label}`, expense_date: iso(d), category_id });
+      await a.post(`/credit-cards/${card.id}/items`, {
+        amount: 1000, description: `${desc} tarjeta ${label}`, item_date: iso(d), category_id, item_type: "single",
+        year: now.getFullYear(), month: now.getMonth() + 1,
+      });
+    }
+
+    await page.reload();
+    const hoy = page.getByRole("button", { name: "Hoy", exact: true });
+    await expect(page.getByText(`${desc} de otro día`)).toBeVisible();
+    await hoy.click();
+    await expect(hoy).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(`${desc} de otro día`)).toHaveCount(0);
+    await expect(page.getByText(`${desc} de hoy`)).toBeVisible();
+    // Una compra con tarjeta de hoy también cuenta, aunque se pague otro mes.
+    await expect(page.getByText(`${desc} tarjeta de hoy`)).toBeVisible();
+    await expect(page.getByText("Total de hoy")).toBeVisible();
+    await hoy.click();
+    await expect(page.getByText(`${desc} de otro día`)).toBeVisible();
+
+    const statements: { id: number }[] = await a.get(`/credit-cards/${card.id}/statements`);
+    await page.goto(`/tarjetas/${card.id}/${statements[0].id}`);
+    await expect(page.getByText(`${desc} tarjeta de otro día`)).toBeVisible();
+    await hoy.click();
+    await expect(page.getByText(`${desc} tarjeta de otro día`)).toHaveCount(0);
+    await expect(page.getByText(`${desc} tarjeta de hoy`)).toBeVisible();
+  } finally {
+    await cleanup(a, desc, card.id);
+  }
+});

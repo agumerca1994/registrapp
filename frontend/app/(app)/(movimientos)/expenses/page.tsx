@@ -11,7 +11,7 @@ import { formatARS, formatUSD } from "@/lib/utils";
 import { X, ChevronRight, ListChecks, Search, SlidersHorizontal, MoreVertical } from "lucide-react";
 import {
   FilterBar, FilterRow, FilterPanel, SortChip, FilterChip, PillSelect,
-  PillDateRange, ClearFilters, CollapsibleSearch,
+  PillDateRange, ClearFilters, CollapsibleSearch, ChipScroll, TodayChip, isTodayRange,
 } from "@/components/ui/filters";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { PrivacyMenuItem } from "@/components/ui/privacy-toggle";
@@ -234,11 +234,15 @@ export default function ExpensesPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const panelFilterActive = !!(categoryFilter || currencyFilter || payeeFilter || loadedByFilter || dateFrom || dateTo);
+  const today = isTodayRange(dateFrom, dateTo);
+  const otherFilters = !!(categoryFilter || currencyFilter || payeeFilter || loadedByFilter);
+  const panelFilterActive = otherFilters || !!(dateFrom || dateTo);
   // Any active filter takes the list out of the month view and into the whole
   // history: a search that only looks inside the month currently on screen
   // would miss what the user is looking for and give no hint that it did.
   const filtering = !!debouncedSearch || panelFilterActive;
+  // Sólo "Hoy", sin nada más: la pantalla contesta "¿ya cargué algo hoy?".
+  const onlyToday = today && !otherFilters && !debouncedSearch;
   useEffect(() => { setSearching(filtering); return () => setSearching(false); }, [filtering, setSearching]);
   // Un mes nuevo tiene otras categorías.
   useEffect(() => { setPickedCategory(null); }, [year, month]);
@@ -370,7 +374,10 @@ export default function ExpensesPage() {
     }
   };
 
-  const shown = pickedCategory ? entries.filter(e => e.category.name === pickedCategory) : entries;
+  // Con una búsqueda o "Hoy" las categorías no están en pantalla: seguir recortando
+  // por una sin que se vea diría "hoy no hay nada" habiendo gastos de otra.
+  const category = filtering ? null : pickedCategory;
+  const shown = category ? entries.filter(e => e.category.name === category) : entries;
 
   useEffect(() => {
     if (openId === null) return;
@@ -454,7 +461,7 @@ export default function ExpensesPage() {
           ? <h1 className="text-[26px] md:text-3xl font-display font-medium tracking-[-0.035em] text-foreground">Egresos</h1>
           : <MovimientosTabs title="Egresos" />}
         <div className="flex items-center gap-1 shrink-0">
-          {filtering ? (
+          {onlyToday ? null : filtering ? (
             <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5">
               <Search className="w-4 h-4 text-primary shrink-0" />
               <span className="text-sm font-bold text-foreground">
@@ -574,13 +581,16 @@ export default function ExpensesPage() {
           />
           {!searchOpen && (
             <>
-              {(Object.keys(SORT_LABELS) as SortKey[]).map(key => (
-                <SortChip key={key} label={SORT_LABELS[key]}
-                  active={sort === key} dir={order} onClick={() => toggleSort(key)} />
-              ))}
+              <ChipScroll>
+                <TodayChip from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
+                {(Object.keys(SORT_LABELS) as SortKey[]).map(key => (
+                  <SortChip key={key} label={SORT_LABELS[key]}
+                    active={sort === key} dir={order} onClick={() => toggleSort(key)} />
+                ))}
+              </ChipScroll>
               <FilterChip
                 label="Personalizado" icon={SlidersHorizontal}
-                active={panelFilterActive}
+                active={otherFilters || (panelFilterActive && !today)}
                 onClick={() => setShowCustomFilter(v => !v)}
               />
             </>
@@ -620,7 +630,9 @@ export default function ExpensesPage() {
         )}
         {shown.length === 0 ? (
           <p className="py-6 text-muted-foreground text-[15px]">
-            {filtering
+            {onlyToday
+              ? "Hoy todavía no se registró ningún gasto."
+              : filtering
               ? "Ningún egreso coincide con la búsqueda."
               : business
                 ? `No hay egresos registrados en ${periodLabel}.`
@@ -631,7 +643,7 @@ export default function ExpensesPage() {
         )}
         {shown.length > 0 && (
           <LedgerTotal
-            label={pickedCategory ? `Total de ${pickedCategory}` : "Total"}
+            label={onlyToday ? "Total de hoy" : category ? `Total de ${category}` : "Total"}
             ars={shown.filter(e => e.currency !== "USD").reduce((s, e) => s + Number(e.amount), 0)}
             usd={shown.filter(e => e.currency === "USD").reduce((s, e) => s + Number(e.amount), 0)}
             note={pendingNote(shown)}

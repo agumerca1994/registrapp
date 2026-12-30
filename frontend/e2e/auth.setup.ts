@@ -79,6 +79,17 @@ async function authenticate(page: import("@playwright/test").Page, opts: {
     );
   }
 
+  // Los flujos del negocio venden al costo con una lista "General". Un negocio
+  // arranca sin ninguna, y una corrida cortada puede dejarla archivada: sin ella
+  // los productos no tienen precio y "Cobrar" no aparece.
+  if (kind === "business") {
+    const lists: { is_active: boolean }[] = await (await page.request.get(`${API_URL}/price-lists`, { headers: authHeader })).json();
+    if (!lists.some(l => l.is_active)) {
+      const res = await page.request.post(`${API_URL}/price-lists`, { headers: authHeader, data: { name: `General ${Date.now()}`, markup_pct: 0, rounding: 0 } });
+      if (!res.ok()) throw new Error(`/price-lists failed: ${res.status()} ${await res.text()}`);
+    }
+  }
+
   // Full navigation so AuthContext re-mounts and re-fetches /auth/me now that
   // the tenant exists and the WhatsApp gate is cleared (the two direct API
   // calls above bypassed React state, so the app doesn't know about them yet).

@@ -6,6 +6,7 @@ import { startOfMonth, isAfter, isBefore, format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { Search, X, ArrowUp, CalendarDays } from "lucide-react";
 import { useListMotion } from "@/lib/motion";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { CalendarPanel, isoDate } from "@/components/ui/calendar";
 import {
   Listbox, useAnchoredPanel, useDismiss, type SelectOption,
@@ -54,6 +55,39 @@ export function FilterRow({ children }: { children: React.ReactNode }) {
   const motion = useListMotion<HTMLDivElement>();
   return <div ref={motion} className="flex items-center gap-1.5 flex-wrap min-h-10">{children}</div>;
 }
+
+/**
+ * The chips between the magnifier and the "Personalizado" circle, when there are
+ * more than a phone's width holds: they scroll sideways and the two circles stay
+ * put, instead of the circle dropping to a second line.
+ */
+export function ChipScroll({ children }: { children: React.ReactNode }) {
+  return <ScrollRow gap="gap-1.5" className="flex-1 min-w-0">{children}</ScrollRow>;
+}
+
+/**
+ * "Hoy": the list narrowed to today's date, to check whether something was
+ * already loaded. The list alone doesn't answer it, because it opens on the
+ * newest date and a recurring charge of the 25th sits above today's. Goes first
+ * in the row. It writes the same range as `PillDateRange`, so there's one date
+ * filter and not two.
+ */
+export function TodayChip({ from, to, onChange }: {
+  from: string; to: string; onChange: (from: string, to: string) => void;
+}) {
+  const active = isTodayRange(from, to);
+  return (
+    <button type="button" aria-pressed={active}
+      onClick={() => { const t = localToday(); onChange(active ? "" : t, active ? "" : t); }}
+      className={`${CHIP_BASE} px-3.5 ${active ? CHIP_ON : CHIP_OFF}`}>
+      Hoy
+    </button>
+  );
+}
+
+/** Today as the forms date a new entry: the device's date. */
+export const localToday = () => isoDate(new Date());
+export const isTodayRange = (from: string, to: string) => !!from && from === to && from === localToday();
 
 export function FilterPanel({ children }: { children: React.ReactNode }) {
   return (
